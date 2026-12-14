@@ -13,25 +13,30 @@
 <link rel="apple-touch-icon" href="calendar-apple-touch.png">
 <title>남씨네 달력</title>
 <style>
-:root{--bg:#f6f4ef;--card:#fff;--ink:#222;--sub:#777;--line:#e6e1d6;--accent:#8b5e3c;--sun:#d64545;--sat:#3a6fd8}
+:root{--bg:#f6f4ef;--card:#fff;--ink:#222;--sub:#777;--line:#e6e1d6;--accent:#8b5e3c;--sun:#d64545;--sat:#3a6fd8;--ok:#2f9e5b}
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;background:var(--bg);color:var(--ink);-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font-family:inherit;font-size:14px}
 header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .brand{font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px}
 .badge{font-size:11px;font-weight:500;background:#fff3cd;color:#8a6d00;padding:2px 8px;border-radius:10px}
-.nav{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+.tabs{display:flex;gap:4px;background:#f1ede4;padding:3px;border-radius:10px}
+.tabs button{border:0;background:transparent;padding:7px 14px;border-radius:8px;cursor:pointer;font-weight:600;color:#666}
+.tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.hright{display:flex;align-items:center;gap:6px;margin-left:auto}
 .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
 .btn:hover{background:#faf8f3}
+.btn:disabled{opacity:.4;cursor:default}
 .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .btn.danger{color:#c62828;border-color:#f0c4c4}
 .btn.small{padding:4px 9px;font-size:12px}
 .btn.icon{padding:7px 10px}
+.user{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:6px}
+.toolbar{display:flex;align-items:center;gap:6px;padding:12px 16px 0;flex-wrap:wrap}
 .month-title{font-weight:700;font-size:16px;min-width:108px;text-align:center}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:var(--card);padding:7px 12px;cursor:pointer}
 .seg button.on{background:var(--ink);color:#fff}
-.user{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:6px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:20px;padding:5px 12px;font-size:13px;cursor:pointer;user-select:none}
 .chip .dot{width:10px;height:10px;border-radius:50%}
@@ -76,20 +81,64 @@ main.list .panel{display:none}
 .list-date{font-weight:700;font-size:14px;margin:16px 0 8px;display:flex;gap:8px;align-items:baseline}
 .list-date small{color:var(--sub);font-weight:400}
 .list-date.today-row{color:var(--accent)}
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
-.overlay.show{display:flex}
-.modal{background:#fff;border-radius:14px;width:100%;max-width:440px;max-height:90vh;overflow:auto;padding:18px}
-.modal h3{margin:0 0 14px;font-size:17px}
+/* 출퇴근 */
+.att{max-width:760px;margin:0 auto;padding:14px 16px 32px}
+.att.wide{max-width:1100px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h3{margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px}
+.daynav{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px}
+.daynav .d{font-weight:700;font-size:17px;min-width:150px;text-align:center}
+.daynav .d small{display:block;font-size:12px;font-weight:500;color:var(--accent)}
+.bigbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+.bigbtn{border:0;border-radius:14px;padding:18px 10px;font-size:17px;font-weight:700;cursor:pointer;color:#fff}
+.bigbtn small{display:block;font-size:12px;font-weight:500;opacity:.9;margin-top:3px}
+.bigbtn.in{background:var(--ok)}
+.bigbtn.outb{background:var(--accent)}
+.bigbtn.done{background:#eef6f0;color:var(--ok)}
+.bigbtn.done.outb{background:#f5ede6;color:var(--accent)}
+.bigbtn:disabled{opacity:.45;cursor:default}
+.bigbtn.done:disabled{opacity:1}
 .field{margin-bottom:11px}
 .field label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
 .field input,.field select,.field textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:#fff}
-.field textarea{min-height:70px;resize:vertical}
+.field textarea{min-height:64px;resize:vertical}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pill{border:1px solid var(--line);background:#fff;border-radius:18px;padding:6px 12px;cursor:pointer;font-size:13px}
+.pill.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.pills input{width:80px;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;margin:4px 0 10px;cursor:pointer}
+.check input{width:18px;height:18px}
+.worksum{background:#f8f5ef;border-radius:10px;padding:10px 12px;font-size:14px;margin:6px 0 12px;display:flex;justify-content:space-between;align-items:center}
+.worksum b{font-size:16px}
+.stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.stat{background:#f8f5ef;border-radius:10px;padding:8px 12px;font-size:12px;color:var(--sub)}
+.stat b{display:block;font-size:16px;color:var(--ink)}
+.recs{width:100%;border-collapse:collapse;font-size:13px}
+.recs th{text-align:left;font-weight:600;color:var(--sub);font-size:12px;padding:7px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.recs td{padding:8px 6px;border-bottom:1px solid #f0ece4;vertical-align:top}
+.recs tr.click{cursor:pointer}
+.recs tr.click:hover td{background:#fcfbf8}
+.recs td.memo{color:#666;max-width:240px;white-space:pre-wrap}
+.recs .num{text-align:right;white-space:nowrap}
+.ot{font-size:11px;background:#fdecea;color:#c62828;padding:1px 6px;border-radius:8px;white-space:nowrap}
+.scroll{overflow-x:auto}
+.locked{color:#bbb}
+.login-card{text-align:center;padding:36px 16px}
+.login-card p{color:var(--sub);margin:0 0 16px;line-height:1.6}
+.adminbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.adminbar select{border:1px solid var(--line);border-radius:8px;padding:7px 8px;background:#fff}
+/* 공통 */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+.overlay.show{display:flex}
+.modal{background:#fff;border-radius:14px;width:100%;max-width:460px;max-height:90vh;overflow:auto;padding:18px}
+.modal h3{margin:0 0 14px;font-size:17px}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .actions .left{margin-right:auto}
 .cat-row{display:flex;gap:6px;align-items:center;margin-bottom:8px}
 .cat-row input[type=text]{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
 .cat-row input[type=color]{width:38px;height:36px;border:1px solid var(--line);border-radius:8px;padding:2px;background:#fff;flex:none}
+.cat-row select{border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff}
 .hint{font-size:12px;color:var(--sub);margin-top:6px;line-height:1.5}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.show{opacity:1}
@@ -101,8 +150,8 @@ main.list .panel{display:none}
   .cell{min-height:70px;padding:2px}
   .bar{font-size:10px;padding:1px 3px;border-radius:3px}
   .brand{width:100%}
-  .nav{margin-left:0;width:100%}
-  .nav .spacer{flex:1}
+  .hright{margin-left:auto}
+  .recs td.memo{max-width:140px}
 }
 </style>
 </head>
@@ -110,35 +159,42 @@ main.list .panel{display:none}
 <div class="loading" id="loading"></div>
 <header>
   <div class="brand">남씨네 생산·판매 달력 <span class="badge" id="demoBadge" style="display:none">체험 모드</span></div>
-  <div class="nav">
-    <button class="btn icon" id="prevBtn" aria-label="이전 달">‹</button>
-    <div class="month-title" id="monthTitle"></div>
-    <button class="btn icon" id="nextBtn" aria-label="다음 달">›</button>
-    <button class="btn" id="todayBtn">오늘</button>
-    <div class="seg"><button id="vMonth" class="on">달력</button><button id="vList">목록</button></div>
-    <span class="spacer"></span>
+  <div class="tabs"><button id="tCal">📅 달력</button><button id="tAtt">⏰ 출퇴근</button></div>
+  <div class="hright">
     <button class="btn icon" id="refreshBtn" title="새로고침">⟳</button>
     <div class="user" id="userBox"></div>
   </div>
 </header>
 
-<div class="chips" id="chips"></div>
+<div id="calView">
+  <div class="toolbar">
+    <button class="btn icon" id="prevBtn" aria-label="이전 달">‹</button>
+    <div class="month-title" id="monthTitle"></div>
+    <button class="btn icon" id="nextBtn" aria-label="다음 달">›</button>
+    <button class="btn" id="todayBtn">오늘</button>
+    <div class="seg"><button id="vMonth" class="on">달력</button><button id="vList">목록</button></div>
+  </div>
+  <div class="chips" id="chips"></div>
+  <main id="main">
+    <section class="cal" id="cal"></section>
+    <aside class="panel" id="panel"></aside>
+  </main>
+</div>
 
-<main id="main">
-  <section class="cal" id="cal"></section>
-  <aside class="panel" id="panel"></aside>
-</main>
+<div id="attView" style="display:none"></div>
 
 <div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
 /* ===== 설정 ===== */
-// GAS 웹앱 배포 후 받은 URL을 넣으세요. 비워두면 이 기기에서만 저장되는 체험 모드로 동작합니다.
+// GAS 웹앱 URL. 비워두면 이 기기에서만 저장되는 체험 모드로 동작합니다.
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbxSP1PnIdnaKvlO4iLxQ151Vylj3WXLZUIhtGG-Hmqt7J1yVyNAMHHRlTb1ko5L3CIe/exec';
 const DEMO = !GAS_URL;
+const EDIT_DAYS = 7; // 직원이 직접 고칠 수 있는 기간 (오늘 포함) — Code.gs와 같게
 const PALETTE = ['#E5484D','#F5A524','#3E7BFA','#30A46C','#8E4EC6','#E5732E','#12A594','#D6409F','#6E6A62'];
 const DOW = ['일','월','화','수','목','금','토'];
+const ROLE_LABEL = {admin:'관리자', leader:'팀장', staff:'직원'};
 
 /* ===== 유틸 ===== */
 const $ = s => document.querySelector(s);
@@ -146,43 +202,73 @@ const pad = n => String(n).padStart(2,'0');
 const ymd = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const todayStr = () => ymd(new Date());
 const parseYmd = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d); };
+const addDays = (s,n) => { const d=parseYmd(s); d.setDate(d.getDate()+n); return ymd(d); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const nowStamp = () => { const d=new Date(); return ymd(d)+' '+pad(d.getHours())+':'+pad(d.getMinutes()); };
+const nowHM = () => { const d=new Date(); return pad(d.getHours())+':'+pad(d.getMinutes()); };
+const nowStamp = () => todayStr()+' '+nowHM();
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s||'');
+const isTime = s => /^\d{2}:\d{2}$/.test(s||'');
+const toMin = t => { const [h,m]=t.split(':').map(Number); return h*60+m; };
+function calcWork(tin, tout, lunch){
+  if(!tin || !tout) return '';
+  let m = toMin(tout) - toMin(tin); if(m<0) m += 1440;
+  return Math.max(0, m - (+lunch||0));
+}
+function fmtMin(m){
+  if(m==='' || m===null || m===undefined || isNaN(+m)) return '-';
+  m=+m; const h=Math.floor(m/60), r=m%60;
+  return h ? (r ? `${h}시간 ${r}분` : `${h}시간`) : `${r}분`;
+}
+const withinEditDays = d => { const t=todayStr(); return d<=t && d>=addDays(t,-(EDIT_DAYS-1)); };
 const store = {
   get(k,d){ try{ const v=localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} },
   del(k){ try{ localStorage.removeItem(k); }catch(e){} }
 };
 function textOn(hex){
-  const h = (hex||'#999999').replace('#','');
+  const h=(hex||'#999999').replace('#','');
   const r=parseInt(h.substr(0,2),16), g=parseInt(h.substr(2,2),16), b=parseInt(h.substr(4,2),16);
   return (r*299+g*587+b*114)/1000 > 165 ? '#222' : '#fff';
 }
 function fmtDateKo(s){ const d=parseYmd(s); return `${d.getMonth()+1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`; }
+function fmtShort(s){ const d=parseYmd(s); return `${d.getMonth()+1}/${d.getDate()} (${DOW[d.getDay()]})`; }
 let toastTimer;
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600); }
-function loading(on){ $('#loading').classList.toggle('on', on); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2800); }
+let loadingCount=0;
+function loading(on){ loadingCount += on?1:-1; $('#loading').classList.toggle('on', loadingCount>0); }
 
 /* ===== 상태 ===== */
-const now = new Date();
+const now0 = new Date();
 const state = {
+  tab: store.get('cal_tab','cal'),
   cats: [], events: [],
-  year: now.getFullYear(), month: now.getMonth(),
+  year: now0.getFullYear(), month: now0.getMonth(),
   selected: todayStr(), view: 'month',
   hidden: new Set(store.get('cal_hidden', [])),
-  editor: store.get('cal_editor', null)  // {name, pin}
+  editor: store.get('cal_editor', null)  // {name, pin, role}
 };
+const att = {
+  sub: 'my',                       // my | all
+  myY: now0.getFullYear(), myM: now0.getMonth(),
+  myRecords: [], myLoaded: false,
+  formDate: todayStr(), draft: null,
+  allY: now0.getFullYear(), allM: now0.getMonth(),
+  allRecords: [], users: [], filter: '', allLoaded: false,
+  lastToday: todayStr()
+};
+const loggedIn = () => !!state.editor;
+const canEdit = () => !!state.editor && state.editor.role !== 'staff';
+const isAdmin = () => !!state.editor && state.editor.role === 'admin';
 
-/* ===== 체험 모드 백엔드 (GAS와 같은 규칙) ===== */
+/* ===== 체험 모드 백엔드 (Code.gs와 같은 규칙) ===== */
 const demo = {
   cache: null,
   data(){
     if(this.cache) return this.cache;
-    let d = store.get('cal_demo', null);
+    let d = store.get('cal_demo2', null);
     if(!d){
-      const t = new Date(), y=t.getFullYear(), m=t.getMonth();
-      const day = n => ymd(new Date(y, m, n));
+      const t=new Date(), y=t.getFullYear(), m=t.getMonth(), day=n=>ymd(new Date(y,m,n)), T=todayStr();
       d = {
         cats: [
           {id:'c1',name:'생산',color:'#E5484D',order:1},
@@ -191,77 +277,100 @@ const demo = {
           {id:'c4',name:'블로그 촬영',color:'#30A46C',order:4}
         ],
         events: [
-          {id:'e1',date:todayStr(),time:'06:00',categoryId:'c1',title:'가래떡 생산',item:'가래떡',qty:'40kg',assignee:'생산팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()},
-          {id:'e2',date:todayStr(),time:'10:30',categoryId:'c2',title:'충대식당 납품',item:'절편',qty:'200개',assignee:'판매팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()},
-          {id:'e3',date:day(Math.min(t.getDate()+2,28)),time:'',categoryId:'c3',title:'앙금절편 입고',item:'앙금절편',qty:'30박스',assignee:'',memo:'냉동창고 자리 비워두기',updatedBy:'사장님',updatedAt:nowStamp()},
-          {id:'e4',date:day(Math.min(t.getDate()+4,28)),time:'14:00',categoryId:'c4',title:'신제품 블로그 촬영',item:'',qty:'',assignee:'판매팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()}
+          {id:'e1',date:T,time:'06:00',categoryId:'c1',title:'가래떡 생산',item:'가래떡',qty:'40kg',assignee:'생산팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()},
+          {id:'e2',date:T,time:'10:30',categoryId:'c2',title:'충대식당 납품',item:'절편',qty:'200개',assignee:'판매팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()},
+          {id:'e3',date:day(Math.min(t.getDate()+2,28)),time:'',categoryId:'c3',title:'앙금절편 입고',item:'앙금절편',qty:'30박스',assignee:'',memo:'냉동창고 자리 비워두기',updatedBy:'사장님',updatedAt:nowStamp()}
         ],
-        editors: [{name:'사장님',pin:'0000',role:'admin'}]
+        users: [{name:'사장님',pin:'0000',role:'admin'},{name:'김팀장',pin:'2222',role:'leader'},{name:'이직원',pin:'1111',role:'staff'}],
+        att: [
+          {id:'a1',date:addDays(T,-1),name:'이직원',in:'08:00',out:'18:30',lunchMin:'60',overtime:'Y',overtimeMin:'30',memo:'명절 주문 포장',workMin:'570',updatedBy:'이직원',updatedAt:nowStamp()},
+          {id:'a2',date:addDays(T,-2),name:'이직원',in:'08:05',out:'17:00',lunchMin:'60',overtime:'',overtimeMin:'0',memo:'',workMin:'475',updatedBy:'이직원',updatedAt:nowStamp()},
+          {id:'a3',date:addDays(T,-1),name:'김팀장',in:'07:30',out:'17:00',lunchMin:'30',overtime:'',overtimeMin:'0',memo:'',workMin:'540',updatedBy:'김팀장',updatedAt:nowStamp()}
+        ]
       };
     }
     this.cache = d; return d;
   },
-  save(){ store.set('cal_demo', this.cache); },
+  save(){ store.set('cal_demo2', this.cache); },
   load(){ const d=this.data(); return {ok:true, categories:d.cats, events:d.events}; },
   post(p){
-    const d = this.data();
-    const ed = d.editors.find(e => e.pin === String(p.pin||'').trim());
-    if(!ed) return {ok:false, code:'AUTH', error:'PIN이 맞지 않아요'};
-    const isAdmin = ed.role==='admin';
-    const checkPin = (pin, except) => !/^\d{4,12}$/.test(pin) ? 'PIN은 숫자 4~12자리로 정해 주세요'
-      : d.editors.some(e=>e.pin===pin && e.name!==except) ? '사용할 수 없는 PIN이에요. 다른 번호로 정해 주세요' : '';
-    if(['listEditors','saveEditor','deleteEditor'].includes(p.action) && !isAdmin) return {ok:false, error:'관리자만 할 수 있어요'};
+    const d=this.data();
+    const me=d.users.find(u=>u.pin===String(p.pin||'').trim());
+    if(!me) return {ok:false, code:'AUTH', error:'PIN이 맞지 않아요'};
+    const admin=me.role==='admin', leader=me.role!=='staff';
+    const checkPin=(pin,except)=>!/^\d{4,12}$/.test(pin)?'PIN은 숫자 4~12자리로 정해 주세요'
+      : d.users.some(u=>u.pin===pin && u.name!==except)?'사용할 수 없는 PIN이에요. 다른 번호로 정해 주세요':'';
+    if(['listUsers','saveUser','deleteUser','allAttendance'].includes(p.action) && !admin) return {ok:false,error:'관리자만 할 수 있어요'};
+    if(['saveEvent','deleteEvent','saveCategory','deleteCategory'].includes(p.action) && !leader) return {ok:false,error:'달력은 팀장만 수정할 수 있어요'};
+    const done=r=>{ this.save(); return r; };
     switch(p.action){
-      case 'login': return {ok:true, name:ed.name, isAdmin};
-      case 'changePin': { const np=String(p.newPin||'').trim(); const err=checkPin(np, ed.name); if(err) return {ok:false,error:err}; ed.pin=np; this.save(); return {ok:true}; }
-      case 'listEditors': return {ok:true, editors:d.editors.map(e=>({name:e.name, role:e.role||''}))};
-      case 'saveEditor': {
-        const x=p.editor||{}, name=String(x.name||'').trim(), np=String(x.newPin||'').trim(), role=x.role==='admin'?'admin':'';
+      case 'login': return {ok:true, name:me.name, role:me.role};
+      case 'changePin': { const np=String(p.newPin||'').trim(), e=checkPin(np,me.name); if(e) return {ok:false,error:e}; me.pin=np; return done({ok:true}); }
+      case 'listUsers': return {ok:true, users:d.users.map(u=>({name:u.name, role:u.role}))};
+      case 'saveUser': {
+        const x=p.user||{}, name=String(x.name||'').trim(), np=String(x.newPin||'').trim(), role=['admin','leader','staff'].includes(x.role)?x.role:'staff';
         if(!name) return {ok:false,error:'이름을 입력해 주세요'};
-        if(d.editors.some(e=>e.name===name && e.name!==x.origName)) return {ok:false,error:'같은 이름의 팀장이 이미 있어요'};
+        if(d.users.some(u=>u.name===name && u.name!==x.origName)) return {ok:false,error:'같은 이름이 이미 있어요'};
         if(x.origName){
-          const cur=d.editors.find(e=>e.name===x.origName); if(!cur) return {ok:false,error:'팀장을 찾을 수 없어요'};
-          if(np){ const err=checkPin(np,x.origName); if(err) return {ok:false,error:err}; }
-          if(!d.editors.some(e=>e.role==='admin' && e.name!==x.origName) && role!=='admin') return {ok:false,error:'관리자는 최소 한 명 있어야 해요'};
+          const cur=d.users.find(u=>u.name===x.origName); if(!cur) return {ok:false,error:'사용자를 찾을 수 없어요'};
+          if(np){ const e=checkPin(np,x.origName); if(e) return {ok:false,error:e}; }
+          if(!d.users.some(u=>u.role==='admin' && u.name!==x.origName) && role!=='admin') return {ok:false,error:'관리자는 최소 한 명 있어야 해요'};
+          if(name!==x.origName) d.att.forEach(a=>{ if(a.name===x.origName) a.name=name; });
           cur.name=name; cur.role=role; if(np) cur.pin=np;
-        } else {
-          const err=checkPin(np,null); if(err) return {ok:false,error:err};
-          d.editors.push({name, pin:np, role});
-        }
-        this.save(); return {ok:true};
+        } else { const e=checkPin(np,null); if(e) return {ok:false,error:e}; d.users.push({name,pin:np,role}); }
+        return done({ok:true});
       }
-      case 'deleteEditor': {
-        if(p.name===ed.name) return {ok:false,error:'본인은 삭제할 수 없어요'};
-        const t=d.editors.find(e=>e.name===p.name); if(!t) return {ok:false,error:'팀장을 찾을 수 없어요'};
-        if(t.role==='admin' && d.editors.filter(e=>e.role==='admin').length<2) return {ok:false,error:'관리자는 최소 한 명 있어야 해요'};
-        d.editors=d.editors.filter(e=>e.name!==p.name); this.save(); return {ok:true};
+      case 'deleteUser': {
+        if(p.name===me.name) return {ok:false,error:'본인은 삭제할 수 없어요'};
+        const t=d.users.find(u=>u.name===p.name); if(!t) return {ok:false,error:'사용자를 찾을 수 없어요'};
+        if(t.role==='admin' && d.users.filter(u=>u.role==='admin').length<2) return {ok:false,error:'관리자는 최소 한 명 있어야 해요'};
+        d.users=d.users.filter(u=>u.name!==p.name); return done({ok:true});
       }
       case 'saveEvent': {
-        const ev = {...p.event, updatedBy:ed.name, updatedAt:nowStamp()};
-        const err = validateEvent(ev, d.cats); if(err) return {ok:false, error:err};
-        if(!ev.id){ ev.id = uid('e_'); d.events.push(ev); }
+        const ev={...p.event, updatedBy:me.name, updatedAt:nowStamp()};
+        const e=validateEvent(ev,d.cats); if(e) return {ok:false,error:e};
+        if(!ev.id){ ev.id=uid('e_'); d.events.push(ev); }
         else { const i=d.events.findIndex(x=>x.id===ev.id); if(i<0) return {ok:false,error:'일정을 찾을 수 없어요'}; d.events[i]=ev; }
-        this.save(); return {ok:true, event:ev};
+        return done({ok:true, event:ev});
       }
-      case 'deleteEvent': d.events = d.events.filter(x=>x.id!==p.id); this.save(); return {ok:true};
+      case 'deleteEvent': d.events=d.events.filter(x=>x.id!==p.id); return done({ok:true});
       case 'saveCategory': {
-        const c = {...p.category}; c.name=String(c.name||'').trim();
+        const c={...p.category}; c.name=String(c.name||'').trim();
         if(!c.name) return {ok:false,error:'카테고리 이름을 입력해 주세요'};
-        if(!c.id){ c.id=uid('c_'); c.order=(Math.max(0,...d.cats.map(x=>+x.order||0)))+1; d.cats.push(c); }
+        if(!c.id){ c.id=uid('c_'); c.order=Math.max(0,...d.cats.map(x=>+x.order||0))+1; d.cats.push(c); }
         else { const i=d.cats.findIndex(x=>x.id===c.id); if(i<0) return {ok:false,error:'카테고리를 찾을 수 없어요'}; d.cats[i]={...d.cats[i],...c}; }
-        this.save(); return {ok:true};
+        return done({ok:true});
       }
       case 'deleteCategory': {
-        const n = d.events.filter(e=>e.categoryId===p.id).length;
-        if(n) return {ok:false, error:`이 카테고리를 쓰는 일정이 ${n}개 있어서 삭제할 수 없어요`};
-        d.cats = d.cats.filter(c=>c.id!==p.id); this.save(); return {ok:true};
+        const n=d.events.filter(e=>e.categoryId===p.id).length;
+        if(n) return {ok:false,error:`이 카테고리를 쓰는 일정이 ${n}개 있어서 삭제할 수 없어요`};
+        d.cats=d.cats.filter(c=>c.id!==p.id); return done({ok:true});
+      }
+      case 'myAttendance': return {ok:true, records:d.att.filter(r=>r.name===me.name && (!p.from||r.date>=p.from) && (!p.to||r.date<=p.to)).map(r=>({...r}))};
+      case 'allAttendance': return {ok:true, records:d.att.filter(r=>(!p.from||r.date>=p.from) && (!p.to||r.date<=p.to)).map(r=>({...r}))};
+      case 'saveAttendance': {
+        const r=p.record||{}, name=admin && r.name ? String(r.name).trim() : me.name;
+        if(admin && !d.users.some(u=>u.name===name)) return {ok:false,error:'직원을 찾을 수 없어요'};
+        if(!isDate(r.date)) return {ok:false,error:'날짜를 확인해 주세요'};
+        if(!admin && !withinEditDays(r.date)) return {ok:false,error:`최근 ${EDIT_DAYS}일 기록만 고칠 수 있어요. 지난 기록은 관리자에게 요청해 주세요`};
+        if((r.in && !isTime(r.in)) || (r.out && !isTime(r.out))) return {ok:false,error:'시간을 확인해 주세요'};
+        const lunch=Math.max(0,Math.min(600,parseInt(r.lunchMin,10)||0)), ot=r.overtime?'Y':'', otm=ot?Math.max(0,Math.min(1440,parseInt(r.overtimeMin,10)||0)):0;
+        const ex=d.att.find(a=>a.name===name && a.date===r.date);
+        const row={id:ex?ex.id:uid('a_'), date:r.date, name, in:r.in||'', out:r.out||'', lunchMin:String(lunch), overtime:ot, overtimeMin:String(otm), memo:String(r.memo||''), workMin:String(calcWork(r.in,r.out,lunch)), updatedBy:me.name, updatedAt:nowStamp()};
+        if(ex) Object.assign(ex,row); else d.att.push(row);
+        return done({ok:true, record:row});
+      }
+      case 'deleteAttendance': {
+        const r=d.att.find(a=>a.id===p.id); if(!r) return {ok:true};
+        if(!admin && (r.name!==me.name || !withinEditDays(r.date))) return {ok:false,error:'이 기록은 관리자만 삭제할 수 있어요'};
+        d.att=d.att.filter(a=>a.id!==p.id); return done({ok:true});
       }
     }
     return {ok:false, error:'알 수 없는 요청'};
   }
 };
 function validateEvent(ev, cats){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(ev.date||'')) return '날짜를 확인해 주세요';
+  if(!isDate(ev.date)) return '날짜를 확인해 주세요';
   if(!String(ev.title||'').trim()) return '제목을 입력해 주세요';
   if(!cats.some(c=>c.id===ev.categoryId)) return '카테고리를 선택해 주세요';
   return '';
@@ -283,7 +392,7 @@ async function editorPost(action, extra){
   loading(true);
   try{
     const res = await apiPost({action, pin:state.editor.pin, ...extra});
-    if(!res.ok){ toast(res.error || '저장하지 못했어요'); if(res.code==='AUTH') logout(true); return null; }
+    if(!res.ok){ toast(res.error || '처리하지 못했어요'); if(res.code==='AUTH') logout(true); return null; }
     return res;
   }catch(e){ toast('연결 오류: ' + e.message); return null; }
   finally{ loading(false); }
@@ -295,16 +404,35 @@ async function refresh(silent){
     if(!res.ok) throw new Error(res.error || '불러오기 실패');
     state.cats = (res.categories||[]).map(c=>({...c, order:+c.order||0})).sort((a,b)=>a.order-b.order);
     state.events = res.events || [];
-    render();
+    if(state.tab==='cal') renderCal();
   }catch(e){ toast('불러오기 실패: ' + e.message); }
-  finally{ loading(false); }
+  finally{ if(!silent) loading(false); }
 }
 
-/* ===== 데이터 가공 ===== */
-const catById = id => state.cats.find(c=>c.id===id);
-function visibleEvents(){
-  return state.events.filter(e => catById(e.categoryId) && !state.hidden.has(e.categoryId));
+/* ===== 공통 화면 ===== */
+function renderHeader(){
+  $('#demoBadge').style.display = DEMO ? '' : 'none';
+  $('#tCal').classList.toggle('on', state.tab==='cal');
+  $('#tAtt').classList.toggle('on', state.tab==='att');
+  $('#calView').style.display = state.tab==='cal' ? '' : 'none';
+  $('#attView').style.display = state.tab==='att' ? '' : 'none';
+  $('#userBox').innerHTML = state.editor
+    ? `<span>👤 ${esc(state.editor.name)} <small>(${ROLE_LABEL[state.editor.role]||''})</small></span><button class="btn small" id="settingsBtn">⚙ 설정</button><button class="btn small" id="logoutBtn">로그아웃</button>`
+    : `<button class="btn" id="loginBtn">🔒 로그인</button>`;
 }
+function render(){
+  renderHeader();
+  if(state.tab==='cal') renderCal(); else renderAtt();
+}
+function setTab(t){
+  state.tab=t; store.set('cal_tab',t); render();
+  if(t==='att') loadAtt();
+  if(t==='cal') refresh(true);
+}
+
+/* ===== 달력 ===== */
+const catById = id => state.cats.find(c=>c.id===id);
+function visibleEvents(){ return state.events.filter(e => catById(e.categoryId) && !state.hidden.has(e.categoryId)); }
 function sortEvents(list){
   return list.sort((a,b)=>{
     const ta=a.time||'', tb=b.time||'';
@@ -313,59 +441,46 @@ function sortEvents(list){
   });
 }
 function groupByDate(){
-  const g = {};
+  const g={};
   visibleEvents().forEach(e => (g[e.date] = g[e.date] || []).push(e));
   Object.values(g).forEach(sortEvents);
   return g;
 }
-
-/* ===== 렌더링 ===== */
-function render(){
-  $('#demoBadge').style.display = DEMO ? '' : 'none';
+function renderCal(){
+  renderHeader();
   $('#monthTitle').textContent = state.view==='month' ? `${state.year}년 ${state.month+1}월` : '다가오는 일정';
   ['prevBtn','nextBtn'].forEach(id => $('#'+id).style.visibility = state.view==='month' ? 'visible' : 'hidden');
   $('#vMonth').classList.toggle('on', state.view==='month');
   $('#vList').classList.toggle('on', state.view==='list');
-  $('#userBox').innerHTML = state.editor
-    ? `<span>✏️ ${esc(state.editor.name)}${state.editor.isAdmin?' (관리자)':''}</span><button class="btn small" id="settingsBtn">⚙ 설정</button><button class="btn small" id="logoutBtn">로그아웃</button>`
-    : `<button class="btn" id="loginBtn">🔒 팀장 로그인</button>`;
   renderChips();
   if(state.view==='month'){ $('#main').classList.remove('list'); renderMonth(); renderDay(); }
   else { $('#main').classList.add('list'); renderList(); }
 }
-
 function renderChips(){
   let h = state.cats.map(c => `<span class="chip ${state.hidden.has(c.id)?'off':''}" data-cat="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('');
-  if(state.editor) h += `<span class="chip manage" id="manageCats">⚙ 카테고리 관리</span>`;
+  if(canEdit()) h += `<span class="chip manage" id="manageCats">⚙ 카테고리 관리</span>`;
   $('#chips').innerHTML = h;
 }
-
 function barHtml(e){
-  const c = catById(e.categoryId);
-  const label = (e.time ? e.time+' ' : '') + e.title;
+  const c=catById(e.categoryId), label=(e.time?e.time+' ':'')+e.title;
   return `<div class="bar" style="background:${esc(c.color)};color:${textOn(c.color)}" title="${esc(c.name+' · '+label)}">${esc(label)}</div>`;
 }
-
 function renderMonth(){
-  const y=state.year, m=state.month;
-  const first = new Date(y,m,1), days = new Date(y,m+1,0).getDate();
-  const cells = Math.ceil((first.getDay()+days)/7)*7;
-  const start = new Date(y,m,1-first.getDay());
-  const g = groupByDate(), today = todayStr();
-  let h = `<div class="dow">${DOW.map(d=>`<div>${d}</div>`).join('')}</div><div class="grid">`;
+  const y=state.year, m=state.month, first=new Date(y,m,1), days=new Date(y,m+1,0).getDate();
+  const cells=Math.ceil((first.getDay()+days)/7)*7, start=new Date(y,m,1-first.getDay());
+  const g=groupByDate(), today=todayStr();
+  let h=`<div class="dow">${DOW.map(d=>`<div>${d}</div>`).join('')}</div><div class="grid">`;
   for(let i=0;i<cells;i++){
-    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate()+i);
-    const ds = ymd(d), evs = g[ds] || [];
-    const cls = ['cell', d.getMonth()!==m?'other':'', d.getDay()===0?'sun':'', d.getDay()===6?'sat':'', ds===today?'today':'', ds===state.selected?'sel':''].join(' ');
-    h += `<div class="${cls}" data-date="${ds}"><span class="dnum">${d.getDate()}</span>${evs.slice(0,3).map(barHtml).join('')}${evs.length>3?`<div class="more">+${evs.length-3}개</div>`:''}</div>`;
+    const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i), ds=ymd(d), evs=g[ds]||[];
+    const cls=['cell', d.getMonth()!==m?'other':'', d.getDay()===0?'sun':'', d.getDay()===6?'sat':'', ds===today?'today':'', ds===state.selected?'sel':''].join(' ');
+    h+=`<div class="${cls}" data-date="${ds}"><span class="dnum">${d.getDate()}</span>${evs.slice(0,3).map(barHtml).join('')}${evs.length>3?`<div class="more">+${evs.length-3}개</div>`:''}</div>`;
   }
-  $('#cal').innerHTML = h + '</div>';
+  $('#cal').innerHTML = h+'</div>';
 }
-
 function evCardHtml(e){
-  const c = catById(e.categoryId);
-  const meta = [e.item&&`품목 ${esc(e.item)}`, e.qty&&`수량 ${esc(e.qty)}`, e.assignee&&`담당 ${esc(e.assignee)}`].filter(Boolean).join(' · ');
-  return `<div class="ev ${state.editor?'editable':''}" data-id="${esc(e.id)}" style="border-left-color:${esc(c.color)}">
+  const c=catById(e.categoryId);
+  const meta=[e.item&&`품목 ${esc(e.item)}`, e.qty&&`수량 ${esc(e.qty)}`, e.assignee&&`담당 ${esc(e.assignee)}`].filter(Boolean).join(' · ');
+  return `<div class="ev ${canEdit()?'editable':''}" data-id="${esc(e.id)}" style="border-left-color:${esc(c.color)}">
     <div class="ev-top"><span class="tag" style="background:${esc(c.color)};color:${textOn(c.color)}">${esc(c.name)}</span>${e.time?`<span class="time">${esc(e.time)}</span>`:''}</div>
     <div class="ev-title">${esc(e.title)}</div>
     ${meta?`<div class="ev-meta">${meta}</div>`:''}
@@ -373,136 +488,261 @@ function evCardHtml(e){
     ${e.updatedBy?`<div class="ev-by">${esc(e.updatedBy)} · ${esc(e.updatedAt)}</div>`:''}
   </div>`;
 }
-
 function renderDay(){
-  const evs = groupByDate()[state.selected] || [];
-  $('#panel').innerHTML = `<div class="panel-head"><h3>${fmtDateKo(state.selected)}</h3>${state.editor?'<button class="btn primary small" id="addBtn">+ 일정 추가</button>':''}</div>
-    ${evs.length ? evs.map(evCardHtml).join('') : '<div class="empty">일정이 없어요</div>'}`;
+  const evs=groupByDate()[state.selected]||[];
+  $('#panel').innerHTML=`<div class="panel-head"><h3>${fmtDateKo(state.selected)}</h3>${canEdit()?'<button class="btn primary small" id="addBtn">+ 일정 추가</button>':''}</div>
+    ${evs.length?evs.map(evCardHtml).join(''):'<div class="empty">일정이 없어요</div>'}`;
+}
+function renderList(){
+  const g=groupByDate(), today=todayStr(), endStr=addDays(today,60);
+  const dates=Object.keys(g).filter(d=>d>=today && d<=endStr).sort();
+  let h=`<div class="list-wrap">`;
+  if(canEdit()) h+=`<div style="margin-top:10px"><button class="btn primary small" id="addBtn">+ 일정 추가</button></div>`;
+  if(!dates.length) h+='<div class="empty">앞으로 60일 동안 일정이 없어요</div>';
+  dates.forEach(d=>{ h+=`<div class="list-date ${d===today?'today-row':''}">${fmtDateKo(d)} ${d===today?'<small>오늘</small>':''}</div>`+g[d].map(evCardHtml).join(''); });
+  $('#cal').innerHTML=h+'</div>';
 }
 
-function renderList(){
-  const g = groupByDate(), today = todayStr();
-  const end = new Date(); end.setDate(end.getDate()+60);
-  const endStr = ymd(end);
-  const dates = Object.keys(g).filter(d => d>=today && d<=endStr).sort();
-  let h = `<div class="list-wrap">`;
-  if(state.editor) h += `<div style="margin-top:10px"><button class="btn primary small" id="addBtn">+ 일정 추가</button></div>`;
-  if(!dates.length) h += '<div class="empty">앞으로 60일 동안 일정이 없어요</div>';
-  dates.forEach(d => {
-    h += `<div class="list-date ${d===today?'today-row':''}">${fmtDateKo(d)} ${d===today?'<small>오늘</small>':''}</div>` + g[d].map(evCardHtml).join('');
-  });
-  $('#cal').innerHTML = h + '</div>';
+/* ===== 출퇴근 ===== */
+function blankDraft(date){ return {date, in:'', out:'', lunchMin:'60', overtime:'', overtimeMin:'', memo:''}; }
+function myRecord(date){ return att.myRecords.find(r=>r.date===date); }
+function loadDraft(){
+  const r=myRecord(att.formDate);
+  att.draft = r ? {date:r.date, in:r.in, out:r.out, lunchMin:r.lunchMin, overtime:r.overtime, overtimeMin:r.overtimeMin==='0'?'':r.overtimeMin, memo:r.memo, id:r.id} : blankDraft(att.formDate);
+}
+async function loadAtt(){
+  if(!loggedIn()){ renderAtt(); return; }
+  if(att.sub==='all' && isAdmin()) return loadAllAtt();
+  return loadMyAtt();
+}
+async function loadMyAtt(){
+  const ms=ymd(new Date(att.myY,att.myM,1)), me=ymd(new Date(att.myY,att.myM+1,0));
+  const t=todayStr(), w=addDays(t,-(EDIT_DAYS-1));
+  const res=await editorPost('myAttendance',{from: ms<w?ms:w, to: me>t?me:t});
+  if(res){ att.myRecords=res.records||[]; att.myLoaded=true; loadDraft(); if(state.tab==='att') renderAtt(); }
+}
+async function loadAllAtt(){
+  const from=ymd(new Date(att.allY,att.allM,1)), to=ymd(new Date(att.allY,att.allM+1,0));
+  const [r1,r2]=await Promise.all([editorPost('allAttendance',{from,to}), editorPost('listUsers',{})]);
+  if(r1 && r2){ att.allRecords=r1.records||[]; att.users=r2.users||[]; att.allLoaded=true; if(state.tab==='att') renderAtt(); }
+}
+
+function renderAtt(){
+  renderHeader();
+  const v=$('#attView');
+  if(!loggedIn()){
+    v.innerHTML=`<div class="att"><div class="card login-card"><div style="font-size:40px">⏰</div>
+      <p>출퇴근 기록은 각자 PIN으로 로그인해서 작성해요.<br>PIN은 관리자에게 받으세요.</p>
+      <button class="btn primary" id="loginBtn2">🔒 내 PIN으로 로그인</button>
+      ${DEMO?'<div class="hint">체험 모드 PIN: 사장님 0000 · 김팀장 2222 · 이직원 1111</div>':''}</div></div>`;
+    return;
+  }
+  const subSeg = isAdmin() ? `<div class="seg" style="margin-bottom:12px;display:inline-flex"><button id="sMy" class="${att.sub==='my'?'on':''}">내 기록</button><button id="sAll" class="${att.sub==='all'?'on':''}">전체 관리</button></div>` : '';
+  if(att.sub==='all' && isAdmin()){ v.innerHTML=`<div class="att wide">${subSeg}${allHtml()}</div>`; return; }
+  if(!att.myLoaded || !att.draft){ v.innerHTML=`<div class="att">${subSeg}<div class="card"><div class="empty">불러오는 중…</div></div></div>`; return; }
+  v.innerHTML=`<div class="att">${subSeg}${formHtml()}${myMonthHtml()}</div>`;
+  updateWorkSum();
+}
+
+function formHtml(){
+  const d=att.draft, t=todayStr(), isToday=att.formDate===t;
+  const minDate=addDays(t,-(EDIT_DAYS-1));
+  const lunchOpts=['0','30','60','90'];
+  const custom=!lunchOpts.includes(String(d.lunchMin));
+  const inBtn = d.in ? `<button class="bigbtn in done" disabled>출근 ✓<small>${esc(d.in)}</small></button>` : `<button class="bigbtn in" id="punchIn">출근하기<small>지금 ${nowHM()}</small></button>`;
+  const outBtn = d.out ? `<button class="bigbtn outb done" disabled>퇴근 ✓<small>${esc(d.out)}</small></button>` : `<button class="bigbtn outb" id="punchOut" ${d.in?'':'disabled'}>퇴근하기<small>${d.in?'지금 '+nowHM():'출근 먼저'}</small></button>`;
+  return `<div class="card">
+    <div class="daynav">
+      <button class="btn icon" id="dPrev" ${att.formDate<=minDate?'disabled':''}>‹</button>
+      <div class="d">${fmtDateKo(att.formDate)}${isToday?'<small>오늘</small>':`<small style="color:var(--sub)">지난 기록 수정</small>`}</div>
+      <button class="btn icon" id="dNext" ${att.formDate>=t?'disabled':''}>›</button>
+    </div>
+    ${isToday?`<div class="bigbtns">${inBtn}${outBtn}</div>`:''}
+    <div class="row2">
+      <div class="field"><label>출근 시간</label><input type="time" id="aIn" value="${esc(d.in)}"></div>
+      <div class="field"><label>퇴근 시간</label><input type="time" id="aOut" value="${esc(d.out)}"></div>
+    </div>
+    <div class="field"><label>점심시간 사용</label>
+      <div class="pills" id="lunchPills">
+        ${lunchOpts.map(o=>`<button class="pill ${String(d.lunchMin)===o?'on':''}" data-lunch="${o}">${o==='0'?'안 씀':o+'분'}</button>`).join('')}
+        <input type="number" id="aLunch" min="0" max="600" placeholder="직접(분)" value="${custom?esc(d.lunchMin):''}">
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="aOt" ${d.overtime?'checked':''}> 연장근무 했어요</label>
+    <div class="field" id="otWrap" style="${d.overtime?'':'display:none'}"><label>연장 시간 (분)</label><input type="number" id="aOtMin" min="0" max="1440" placeholder="예) 60" value="${esc(d.overtimeMin)}"></div>
+    <div class="field"><label>메모 (연장 사유, 한 일 등)</label><textarea id="aMemo" placeholder="예) 명절 주문 포장으로 1시간 연장">${esc(d.memo)}</textarea></div>
+    <div class="worksum"><span>이날 근무시간</span><b id="workSum">-</b></div>
+    <div class="actions" style="margin-top:0">
+      ${d.id?'<button class="btn danger left" id="aDelete">기록 삭제</button>':''}
+      <button class="btn primary" id="aSave">저장</button>
+    </div>
+    <div class="hint">최근 ${EDIT_DAYS}일 기록은 직접 고칠 수 있어요. 그 전 기록은 관리자에게 요청해 주세요.</div>
+  </div>`;
+}
+function readForm(){
+  const d=att.draft;
+  d.in=$('#aIn').value; d.out=$('#aOut').value;
+  const lv=$('#aLunch').value; if(lv!=='') d.lunchMin=lv;
+  d.overtime=$('#aOt').checked?'Y':''; d.overtimeMin=$('#aOtMin').value; d.memo=$('#aMemo').value;
+  return d;
+}
+function updateWorkSum(){
+  const el=$('#workSum'); if(!el) return;
+  const d=readForm(), w=calcWork(d.in,d.out,d.lunchMin);
+  let txt = w==='' ? (d.in ? '퇴근 전' : '-') : fmtMin(w);
+  if(w!=='' && d.out && d.in && toMin(d.out)<toMin(d.in)) txt+=' (자정 넘김)';
+  if(d.overtime && +d.overtimeMin) txt+=` · 연장 ${fmtMin(+d.overtimeMin)}`;
+  el.textContent=txt;
+}
+async function saveDraft(msg){
+  const d=readForm();
+  if(d.overtime && !(+d.overtimeMin)){ toast('연장 시간을 분 단위로 적어 주세요'); return; }
+  const res=await editorPost('saveAttendance',{record:{date:att.formDate, in:d.in, out:d.out, lunchMin:d.lunchMin, overtime:d.overtime, overtimeMin:d.overtimeMin, memo:d.memo}});
+  if(res){ toast(msg||'저장했어요'); await loadMyAtt(); }
+}
+
+function sumRecords(list){
+  const s={days:0, work:0, ot:0, otDays:0};
+  list.forEach(r=>{ if(r.in) s.days++; if(r.workMin!=='') s.work+=+r.workMin||0; if(r.overtime) { s.otDays++; s.ot+=+r.overtimeMin||0; } });
+  return s;
+}
+function myMonthHtml(){
+  const prefix=`${att.myY}-${pad(att.myM+1)}`;
+  const list=att.myRecords.filter(r=>r.date.startsWith(prefix)).sort((a,b)=>a.date<b.date?1:-1);
+  const s=sumRecords(list);
+  return `<div class="card">
+    <h3><button class="btn icon small" id="mPrev">‹</button> ${att.myY}년 ${att.myM+1}월 내 기록 <button class="btn icon small" id="mNext">›</button></h3>
+    <div class="stats">
+      <div class="stat">출근일<b>${s.days}일</b></div>
+      <div class="stat">총 근무<b>${fmtMin(s.work)}</b></div>
+      <div class="stat">연장<b>${s.otDays?fmtMin(s.ot)+` (${s.otDays}일)`:'없음'}</b></div>
+    </div>
+    ${list.length?`<div class="scroll"><table class="recs"><thead><tr><th>날짜</th><th>출근</th><th>퇴근</th><th class="num">점심</th><th class="num">근무</th><th>메모</th></tr></thead><tbody>
+      ${list.map(r=>{ const ok=withinEditDays(r.date); return `<tr class="click ${ok?'':'locked-row'}" data-mydate="${esc(r.date)}">
+        <td style="white-space:nowrap">${fmtShort(r.date)}${ok?'':' <span class="locked" title="관리자만 수정">🔒</span>'}</td>
+        <td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td><td class="num">${esc(r.lunchMin||0)}분</td>
+        <td class="num">${fmtMin(r.workMin)}${r.overtime?` <span class="ot">연장 ${fmtMin(+r.overtimeMin||0)}</span>`:''}</td>
+        <td class="memo">${esc(r.memo)}</td></tr>`; }).join('')}
+    </tbody></table></div>`:'<div class="empty">이번 달 기록이 없어요</div>'}
+  </div>`;
+}
+
+function allFiltered(){
+  return att.allRecords.filter(r=>!att.filter || r.name===att.filter).sort((a,b)=> a.date===b.date ? (a.name<b.name?-1:1) : (a.date<b.date?-1:1));
+}
+function allHtml(){
+  if(!att.allLoaded) return `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  const names=[...new Set([...att.users.map(u=>u.name), ...att.allRecords.map(r=>r.name)])];
+  const summary=names.map(n=>({name:n, ...sumRecords(att.allRecords.filter(r=>r.name===n))}));
+  const list=allFiltered();
+  return `<div class="card">
+    <div class="adminbar">
+      <button class="btn icon" id="aPrevM">‹</button><b style="min-width:100px;text-align:center">${att.allY}년 ${att.allM+1}월</b><button class="btn icon" id="aNextM">›</button>
+      <select id="aFilter"><option value="">전체 직원</option>${names.map(n=>`<option ${att.filter===n?'selected':''}>${esc(n)}</option>`).join('')}</select>
+      <span style="flex:1"></span>
+      <button class="btn" id="aCsv">⬇ 엑셀(CSV)</button>
+      <button class="btn primary" id="aAdd">+ 기록 추가</button>
+    </div>
+    <h3>직원별 합계</h3>
+    <div class="scroll"><table class="recs"><thead><tr><th>이름</th><th class="num">출근일</th><th class="num">총 근무</th><th class="num">연장</th><th class="num">연장일</th></tr></thead><tbody>
+      ${summary.map(s=>`<tr class="click" data-filter="${esc(s.name)}"><td>${esc(s.name)}</td><td class="num">${s.days}일</td><td class="num">${fmtMin(s.work)}</td><td class="num">${s.ot?fmtMin(s.ot):'-'}</td><td class="num">${s.otDays}일</td></tr>`).join('')}
+    </tbody></table></div>
+  </div>
+  <div class="card">
+    <h3>${att.filter?esc(att.filter)+' 님 ':''}상세 기록 <small style="font-weight:400;color:var(--sub);font-size:12px">행을 누르면 수정해요</small></h3>
+    ${list.length?`<div class="scroll"><table class="recs"><thead><tr><th>날짜</th><th>이름</th><th>출근</th><th>퇴근</th><th class="num">점심</th><th class="num">근무</th><th>메모</th><th>수정</th></tr></thead><tbody>
+      ${list.map(r=>`<tr class="click" data-attid="${esc(r.id)}"><td style="white-space:nowrap">${fmtShort(r.date)}</td><td style="white-space:nowrap">${esc(r.name)}</td>
+        <td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td><td class="num">${esc(r.lunchMin||0)}분</td>
+        <td class="num">${fmtMin(r.workMin)}${r.overtime?` <span class="ot">연장 ${fmtMin(+r.overtimeMin||0)}</span>`:''}</td>
+        <td class="memo">${esc(r.memo)}</td><td style="font-size:11px;color:#aaa;white-space:nowrap">${esc(r.updatedBy)}<br>${esc((r.updatedAt||'').slice(5))}</td></tr>`).join('')}
+    </tbody></table></div>`:'<div class="empty">기록이 없어요</div>'}
+  </div>`;
+}
+function openAttModal(rec){
+  const names=[...new Set([...att.users.map(u=>u.name), ...att.allRecords.map(r=>r.name)])];
+  const r=rec||{date:todayStr(), name:att.filter||names[0]||'', in:'', out:'', lunchMin:'60', overtime:'', overtimeMin:'', memo:''};
+  openModal(`<h3>${rec?'출퇴근 기록 수정':'출퇴근 기록 추가'}</h3>
+    <div class="row2">
+      <div class="field"><label>직원</label><select id="mName" ${rec?'disabled':''}>${names.map(n=>`<option ${n===r.name?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+      <div class="field"><label>날짜</label><input type="date" id="mDate" value="${esc(r.date)}" ${rec?'disabled':''}></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>출근</label><input type="time" id="mIn" value="${esc(r.in)}"></div>
+      <div class="field"><label>퇴근</label><input type="time" id="mOut" value="${esc(r.out)}"></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>점심 (분)</label><input type="number" id="mLunch" min="0" max="600" value="${esc(r.lunchMin)}"></div>
+      <div class="field"><label>연장 (분, 없으면 비움)</label><input type="number" id="mOt" min="0" max="1440" value="${r.overtime?esc(r.overtimeMin):''}"></div>
+    </div>
+    <div class="field"><label>메모</label><textarea id="mMemo">${esc(r.memo)}</textarea></div>
+    ${rec?`<div class="hint">마지막 수정: ${esc(r.updatedBy)} · ${esc(r.updatedAt)}</div>`:'<div class="hint">같은 직원·같은 날짜 기록이 이미 있으면 덮어써요.</div>'}
+    <div class="actions">${rec?'<button class="btn danger left" id="mDel">삭제</button>':''}<button class="btn" data-close>취소</button><button class="btn primary" id="mSave">저장</button></div>`);
+  $('#mSave').onclick=async()=>{
+    const ot=$('#mOt').value.trim();
+    const record={name:$('#mName').value, date:$('#mDate').value, in:$('#mIn').value, out:$('#mOut').value, lunchMin:$('#mLunch').value, overtime:(+ot>0)?'Y':'', overtimeMin:ot, memo:$('#mMemo').value};
+    const res=await editorPost('saveAttendance',{record});
+    if(res){ closeModal(); toast('저장했어요'); await loadAllAtt(); }
+  };
+  if(rec) $('#mDel').onclick=async()=>{
+    if(!confirm(`${rec.name}님 ${fmtDateKo(rec.date)} 기록을 삭제할까요?`)) return;
+    const res=await editorPost('deleteAttendance',{id:rec.id});
+    if(res){ closeModal(); toast('삭제했어요'); await loadAllAtt(); }
+  };
+}
+function downloadCsv(){
+  const list=allFiltered();
+  const head=['날짜','이름','출근','퇴근','점심(분)','근무(분)','근무(시간)','연장여부','연장(분)','메모','수정자','수정시각'];
+  const q=v=>{ v=String(v??''); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+  const rows=list.map(r=>[r.date,r.name,r.in,r.out,r.lunchMin,r.workMin,r.workMin===''?'':(r.workMin/60).toFixed(2),r.overtime?'Y':'',r.overtime?r.overtimeMin:'',r.memo,r.updatedBy,r.updatedAt].map(q).join(','));
+  const csv='﻿'+[head.join(','),...rows].join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download=`출퇴근_${att.allY}-${pad(att.allM+1)}${att.filter?'_'+att.filter:''}.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500);
 }
 
 /* ===== 모달 ===== */
-function openModal(html){ $('#modal').innerHTML = html; $('#overlay').classList.add('show'); }
+function openModal(html){ $('#modal').innerHTML=html; $('#overlay').classList.add('show'); }
 function closeModal(){ $('#overlay').classList.remove('show'); $('#modal').innerHTML=''; }
-
 function openLogin(){
-  openModal(`<h3>팀장 로그인</h3>
-    <div class="field"><label>PIN 번호</label><input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN 입력"></div>
-    ${DEMO?'<div class="hint">체험 모드 PIN: 0000</div>':'<div class="hint">PIN은 구글 시트의 「팀장」 탭에서 관리해요.</div>'}
+  openModal(`<h3>로그인</h3>
+    <div class="field"><label>내 PIN 번호</label><input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN 입력"></div>
+    ${DEMO?'<div class="hint">체험 모드 PIN: 사장님 0000 · 김팀장 2222 · 이직원 1111</div>':'<div class="hint">PIN은 관리자에게 받으세요.</div>'}
     <div class="actions"><button class="btn" data-close>취소</button><button class="btn primary" id="doLogin">로그인</button></div>`);
-  const inp = $('#pinInput'); inp.focus();
+  const inp=$('#pinInput'); inp.focus();
   inp.addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
-  $('#doLogin').onclick = doLogin;
+  $('#doLogin').onclick=doLogin;
 }
 async function doLogin(){
-  const pin = $('#pinInput').value.trim();
-  if(!pin) return;
+  const pin=$('#pinInput').value.trim(); if(!pin) return;
   loading(true);
   try{
-    const res = await apiPost({action:'login', pin});
+    const res=await apiPost({action:'login', pin});
     if(!res.ok){ toast(res.error||'로그인 실패'); return; }
-    state.editor = {name:res.name, pin, isAdmin:!!res.isAdmin};
+    state.editor={name:res.name, pin, role:res.role||'leader'};
     store.set('cal_editor', state.editor);
-    closeModal(); render(); toast(`${res.name}님, 이제 일정을 수정할 수 있어요`);
+    resetAtt(); closeModal(); render(); toast(`${res.name}님, 반가워요`);
+    if(state.tab==='att') loadAtt();
   }catch(e){ toast('연결 오류: '+e.message); }
   finally{ loading(false); }
 }
+function resetAtt(){ att.sub='my'; att.myRecords=[]; att.myLoaded=false; att.draft=null; att.formDate=todayStr(); att.allRecords=[]; att.allLoaded=false; att.filter=''; }
 function logout(expired){
-  state.editor = null; store.del('cal_editor'); render();
-  toast(expired ? 'PIN이 바뀌어서 로그아웃됐어요' : '로그아웃했어요');
+  state.editor=null; store.del('cal_editor'); resetAtt(); render();
+  toast(expired ? 'PIN이 바뀌어서 로그아웃됐어요. 다시 로그인해 주세요' : '로그아웃했어요');
 }
-
 async function verifyLogin(){
   if(!state.editor) return;
   try{
-    const res = await apiPost({action:'login', pin:state.editor.pin});
-    if(res.ok){ state.editor = {...state.editor, name:res.name, isAdmin:!!res.isAdmin}; store.set('cal_editor', state.editor); render(); }
+    const res=await apiPost({action:'login', pin:state.editor.pin});
+    if(res.ok){ state.editor={...state.editor, name:res.name, role:res.role||'leader'}; store.set('cal_editor', state.editor); render(); if(state.tab==='att') loadAtt(); }
     else if(res.code==='AUTH') logout(true);
   }catch(e){}
 }
 
-async function openSettings(){
-  let html = `<h3>설정</h3>
-    <div style="font-weight:600;margin-bottom:8px">내 PIN 변경</div>
-    <div class="field"><label>새 PIN (숫자 4~12자리)</label><input id="sPin1" type="password" inputmode="numeric" autocomplete="new-password"></div>
-    <div class="field"><label>새 PIN 확인</label><input id="sPin2" type="password" inputmode="numeric" autocomplete="new-password"></div>
-    <div class="actions" style="margin-top:4px"><button class="btn primary" id="sChange">PIN 변경</button></div>`;
-  if(state.editor.isAdmin){
-    html += `<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-      <div style="font-weight:600;margin-bottom:8px">팀장 관리</div>
-      <div id="edList"><div class="empty">불러오는 중…</div></div>
-      <div style="font-size:13px;font-weight:600;margin:14px 0 6px">팀장 추가</div>
-      <div class="row2">
-        <div class="field"><label>이름</label><input id="nName" type="text" placeholder="예) 홍길동"></div>
-        <div class="field"><label>PIN</label><input id="nPin" type="text" inputmode="numeric" placeholder="숫자 4~12자리"></div>
-      </div>
-      <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input id="nAdmin" type="checkbox"> 관리자 권한 (팀장 추가·삭제 가능)</label>
-      <div class="actions" style="margin-top:8px"><button class="btn primary" id="nAdd">추가</button></div>`;
-  }
-  html += `<div class="actions"><button class="btn" data-close>닫기</button></div>`;
-  openModal(html);
-  $('#sChange').onclick = async () => {
-    const a=$('#sPin1').value.trim(), b=$('#sPin2').value.trim();
-    if(!/^\d{4,12}$/.test(a)){ toast('PIN은 숫자 4~12자리로 정해 주세요'); return; }
-    if(a!==b){ toast('새 PIN이 서로 달라요'); return; }
-    const res = await editorPost('changePin', {newPin:a});
-    if(res){ state.editor.pin=a; store.set('cal_editor', state.editor); $('#sPin1').value=''; $('#sPin2').value=''; toast('PIN을 바꿨어요. 다음부터 새 PIN으로 로그인하세요'); }
-  };
-  if(state.editor.isAdmin){
-    $('#nAdd').onclick = async () => {
-      const name=$('#nName').value.trim(), pin=$('#nPin').value.trim();
-      if(!name){ toast('이름을 입력해 주세요'); return; }
-      const res = await editorPost('saveEditor', {editor:{name, newPin:pin, role:$('#nAdmin').checked?'admin':''}});
-      if(res){ toast(`${name}님을 추가했어요`); $('#nName').value=''; $('#nPin').value=''; $('#nAdmin').checked=false; loadEditors(); }
-    };
-    loadEditors();
-  }
-}
-
-async function loadEditors(){
-  const res = await editorPost('listEditors', {});
-  const box = $('#edList'); if(!box || !res) return;
-  box.innerHTML = res.editors.map(e => `<div class="cat-row" data-name="${esc(e.name)}" data-role="${esc(e.role)}">
-      <span style="flex:1;font-size:14px">${esc(e.name)} ${e.role==='admin'?'<span class="badge">관리자</span>':''} ${e.name===state.editor.name?'<small style="color:var(--sub)">(나)</small>':''}</span>
-      <button class="btn small" data-ed="pin">PIN 재설정</button>
-      <button class="btn small" data-ed="role">${e.role==='admin'?'관리자 해제':'관리자 지정'}</button>
-      ${e.name===state.editor.name?'':'<button class="btn small danger" data-ed="del">삭제</button>'}
-    </div>`).join('');
-  box.querySelectorAll('button[data-ed]').forEach(b => b.onclick = async () => {
-    const row=b.closest('.cat-row'), name=row.dataset.name, role=row.dataset.role, act=b.dataset.ed;
-    let res;
-    if(act==='pin'){
-      const np = prompt(`${name}님의 새 PIN (숫자 4~12자리)`); if(np===null) return;
-      res = await editorPost('saveEditor', {editor:{origName:name, name, newPin:np.trim(), role}});
-      if(res){ toast(`${name}님 PIN을 바꿨어요`); if(name===state.editor.name){ state.editor.pin=np.trim(); store.set('cal_editor', state.editor); } }
-    } else if(act==='role'){
-      res = await editorPost('saveEditor', {editor:{origName:name, name, newPin:'', role: role==='admin'?'':'admin'}});
-      if(res){ toast('권한을 바꿨어요'); if(name===state.editor.name){ await verifyLogin(); openSettings(); return; } }
-    } else {
-      if(!confirm(`${name}님을 팀장에서 삭제할까요? 바로 수정 권한이 없어져요.`)) return;
-      res = await editorPost('deleteEditor', {name});
-      if(res) toast('삭제했어요');
-    }
-    if(res) loadEditors();
-  });
-}
-
 function openEventForm(ev){
   if(!state.cats.length){ toast('먼저 카테고리를 만들어 주세요'); return; }
-  const e = ev || {date:state.view==='month'?state.selected:todayStr(), time:'', categoryId:state.cats[0].id, title:'', item:'', qty:'', assignee:'', memo:''};
+  const e=ev||{date:state.view==='month'?state.selected:todayStr(), time:'', categoryId:state.cats[0].id, title:'', item:'', qty:'', assignee:'', memo:''};
   openModal(`<h3>${ev?'일정 수정':'일정 추가'}</h3>
     <div class="row2">
       <div class="field"><label>날짜 *</label><input id="fDate" type="date" value="${esc(e.date)}"></div>
@@ -516,97 +756,187 @@ function openEventForm(ev){
     </div>
     <div class="field"><label>담당</label><input id="fAssignee" type="text" value="${esc(e.assignee)}" placeholder="예) 생산팀 / 홍길동"></div>
     <div class="field"><label>메모</label><textarea id="fMemo">${esc(e.memo)}</textarea></div>
-    <div class="actions">
-      ${ev?'<button class="btn danger left" id="fDelete">삭제</button>':''}
-      <button class="btn" data-close>취소</button><button class="btn primary" id="fSave">저장</button>
-    </div>`);
-  $('#fSave').onclick = async () => {
-    const data = {
-      id: ev?.id || '', date:$('#fDate').value, time:$('#fTime').value, categoryId:$('#fCat').value,
-      title:$('#fTitle').value.trim(), item:$('#fItem').value.trim(), qty:$('#fQty').value.trim(),
-      assignee:$('#fAssignee').value.trim(), memo:$('#fMemo').value.trim()
-    };
-    const err = validateEvent(data, state.cats); if(err){ toast(err); return; }
-    const res = await editorPost('saveEvent', {event:data});
-    if(res){
-      closeModal(); toast('저장했어요');
-      state.selected = data.date;
-      const d = parseYmd(data.date); state.year=d.getFullYear(); state.month=d.getMonth();
-      await refresh(true);
-    }
+    <div class="actions">${ev?'<button class="btn danger left" id="fDelete">삭제</button>':''}<button class="btn" data-close>취소</button><button class="btn primary" id="fSave">저장</button></div>`);
+  $('#fSave').onclick=async()=>{
+    const data={id:ev?.id||'', date:$('#fDate').value, time:$('#fTime').value, categoryId:$('#fCat').value, title:$('#fTitle').value.trim(), item:$('#fItem').value.trim(), qty:$('#fQty').value.trim(), assignee:$('#fAssignee').value.trim(), memo:$('#fMemo').value.trim()};
+    const err=validateEvent(data,state.cats); if(err){ toast(err); return; }
+    const res=await editorPost('saveEvent',{event:data});
+    if(res){ closeModal(); toast('저장했어요'); state.selected=data.date; const d=parseYmd(data.date); state.year=d.getFullYear(); state.month=d.getMonth(); await refresh(true); }
   };
-  if(ev) $('#fDelete').onclick = async () => {
+  if(ev) $('#fDelete').onclick=async()=>{
     if(!confirm(`「${ev.title}」 일정을 삭제할까요?`)) return;
-    const res = await editorPost('deleteEvent', {id:ev.id});
+    const res=await editorPost('deleteEvent',{id:ev.id});
     if(res){ closeModal(); toast('삭제했어요'); await refresh(true); }
   };
 }
 
 function openCatManager(){
-  const rows = state.cats.map(c => `<div class="cat-row" data-id="${esc(c.id)}">
-      <input type="color" value="${esc(c.color)}"><input type="text" value="${esc(c.name)}">
-      <button class="btn small" data-act="save">저장</button><button class="btn small danger" data-act="del">삭제</button>
-    </div>`).join('');
-  const next = PALETTE[state.cats.length % PALETTE.length];
+  const rows=state.cats.map(c=>`<div class="cat-row" data-id="${esc(c.id)}"><input type="color" value="${esc(c.color)}"><input type="text" value="${esc(c.name)}"><button class="btn small" data-act="save">저장</button><button class="btn small danger" data-act="del">삭제</button></div>`).join('');
   openModal(`<h3>카테고리 관리</h3>${rows}
-    <div class="cat-row" data-id="" style="margin-top:14px">
-      <input type="color" value="${next}"><input type="text" placeholder="새 카테고리 이름 (예: 명절 주문)">
-      <button class="btn small primary" data-act="save">추가</button>
-    </div>
+    <div class="cat-row" data-id="" style="margin-top:14px"><input type="color" value="${PALETTE[state.cats.length%PALETTE.length]}"><input type="text" placeholder="새 카테고리 이름 (예: 명절 주문)"><button class="btn small primary" data-act="save">추가</button></div>
     <div class="hint">일정이 남아 있는 카테고리는 삭제할 수 없어요. 그 일정들을 먼저 다른 카테고리로 옮기거나 삭제해 주세요.</div>
     <div class="actions"><button class="btn" data-close>닫기</button></div>`);
-  $('#modal').querySelectorAll('.cat-row button').forEach(b => b.onclick = async () => {
-    const row = b.closest('.cat-row'), id = row.dataset.id;
+  $('#modal').querySelectorAll('.cat-row button').forEach(b=>b.onclick=async()=>{
+    const row=b.closest('.cat-row'), id=row.dataset.id;
     if(b.dataset.act==='save'){
-      const name = row.querySelector('input[type=text]').value.trim();
-      if(!name){ toast('이름을 입력해 주세요'); return; }
-      const res = await editorPost('saveCategory', {category:{id, name, color:row.querySelector('input[type=color]').value}});
+      const name=row.querySelector('input[type=text]').value.trim(); if(!name){ toast('이름을 입력해 주세요'); return; }
+      const res=await editorPost('saveCategory',{category:{id,name,color:row.querySelector('input[type=color]').value}});
       if(res){ toast(id?'저장했어요':'추가했어요'); await refresh(true); openCatManager(); }
     } else {
-      const c = catById(id);
-      if(!confirm(`「${c.name}」 카테고리를 삭제할까요?`)) return;
-      const res = await editorPost('deleteCategory', {id});
+      const c=catById(id); if(!confirm(`「${c.name}」 카테고리를 삭제할까요?`)) return;
+      const res=await editorPost('deleteCategory',{id});
       if(res){ state.hidden.delete(id); store.set('cal_hidden',[...state.hidden]); toast('삭제했어요'); await refresh(true); openCatManager(); }
     }
   });
 }
 
+function roleSelect(cur, id){ return `<select ${id?`id="${id}"`:'data-role'}>${['staff','leader','admin'].map(r=>`<option value="${r}" ${r===cur?'selected':''}>${ROLE_LABEL[r]}</option>`).join('')}</select>`; }
+async function openSettings(){
+  let html=`<h3>설정</h3>
+    <div style="font-weight:600;margin-bottom:8px">내 PIN 변경</div>
+    <div class="field"><label>새 PIN (숫자 4~12자리)</label><input id="sPin1" type="password" inputmode="numeric" autocomplete="new-password"></div>
+    <div class="field"><label>새 PIN 확인</label><input id="sPin2" type="password" inputmode="numeric" autocomplete="new-password"></div>
+    <div class="actions" style="margin-top:4px"><button class="btn primary" id="sChange">PIN 변경</button></div>`;
+  if(isAdmin()){
+    html+=`<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+      <div style="font-weight:600;margin-bottom:4px">직원·권한 관리</div>
+      <div class="hint" style="margin:0 0 10px">직원: 출퇴근 기록만 · 팀장: 달력 수정 + 출퇴근 · 관리자: 전체 관리</div>
+      <div id="userList"><div class="empty">불러오는 중…</div></div>
+      <div style="font-size:13px;font-weight:600;margin:14px 0 6px">직원 추가</div>
+      <div class="row2">
+        <div class="field"><label>이름</label><input id="nName" type="text" placeholder="예) 홍길동"></div>
+        <div class="field"><label>PIN</label><input id="nPin" type="text" inputmode="numeric" placeholder="숫자 4~12자리"></div>
+      </div>
+      <div class="field"><label>권한</label>${roleSelect('staff','nRole')}</div>
+      <div class="actions" style="margin-top:4px"><button class="btn primary" id="nAdd">추가</button></div>`;
+  }
+  html+=`<div class="actions"><button class="btn" data-close>닫기</button></div>`;
+  openModal(html);
+  $('#sChange').onclick=async()=>{
+    const a=$('#sPin1').value.trim(), b=$('#sPin2').value.trim();
+    if(!/^\d{4,12}$/.test(a)){ toast('PIN은 숫자 4~12자리로 정해 주세요'); return; }
+    if(a!==b){ toast('새 PIN이 서로 달라요'); return; }
+    const res=await editorPost('changePin',{newPin:a});
+    if(res){ state.editor.pin=a; store.set('cal_editor',state.editor); $('#sPin1').value=''; $('#sPin2').value=''; toast('PIN을 바꿨어요. 다음부터 새 PIN으로 로그인하세요'); }
+  };
+  if(isAdmin()){
+    $('#nAdd').onclick=async()=>{
+      const name=$('#nName').value.trim(), pin=$('#nPin').value.trim();
+      if(!name){ toast('이름을 입력해 주세요'); return; }
+      const res=await editorPost('saveUser',{user:{name, newPin:pin, role:$('#nRole').value}});
+      if(res){ toast(`${name}님을 추가했어요`); $('#nName').value=''; $('#nPin').value=''; loadUsers(); att.allLoaded=false; }
+    };
+    loadUsers();
+  }
+}
+async function loadUsers(){
+  const res=await editorPost('listUsers',{});
+  const box=$('#userList'); if(!box||!res) return;
+  box.innerHTML=res.users.map(u=>`<div class="cat-row" data-name="${esc(u.name)}" data-cur="${esc(u.role)}">
+      <span style="flex:1;font-size:14px;min-width:0">${esc(u.name)} ${u.name===state.editor.name?'<small style="color:var(--sub)">(나)</small>':''}</span>
+      ${roleSelect(u.role)}
+      <button class="btn small" data-u="pin">PIN 재설정</button>
+      ${u.name===state.editor.name?'':'<button class="btn small danger" data-u="del">삭제</button>'}
+    </div>`).join('');
+  box.querySelectorAll('select[data-role]').forEach(sel=>sel.onchange=async()=>{
+    const row=sel.closest('.cat-row'), name=row.dataset.name;
+    const res=await editorPost('saveUser',{user:{origName:name, name, newPin:'', role:sel.value}});
+    if(res){ toast(`${name}님 권한: ${ROLE_LABEL[sel.value]}`); if(name===state.editor.name){ await verifyLogin(); closeModal(); return; } }
+    loadUsers();
+  });
+  box.querySelectorAll('button[data-u]').forEach(b=>b.onclick=async()=>{
+    const row=b.closest('.cat-row'), name=row.dataset.name, role=row.dataset.cur;
+    if(b.dataset.u==='pin'){
+      const np=prompt(`${name}님의 새 PIN (숫자 4~12자리)`); if(np===null) return;
+      const res=await editorPost('saveUser',{user:{origName:name, name, newPin:np.trim(), role}});
+      if(res){ toast(`${name}님 PIN을 바꿨어요`); if(name===state.editor.name){ state.editor.pin=np.trim(); store.set('cal_editor',state.editor); } }
+    } else {
+      if(!confirm(`${name}님을 삭제할까요? 바로 로그인할 수 없게 돼요. (출퇴근 기록은 남아요)`)) return;
+      const res=await editorPost('deleteUser',{name});
+      if(res){ toast('삭제했어요'); loadUsers(); att.allLoaded=false; }
+    }
+  });
+}
+
 /* ===== 이벤트 ===== */
-document.addEventListener('click', e => {
-  const t = e.target;
+document.addEventListener('click', async e=>{
+  const t=e.target;
   if(t.closest('[data-close]') || t.id==='overlay'){ closeModal(); return; }
-  if(t.closest('#loginBtn')){ openLogin(); return; }
+  if(t.closest('#loginBtn') || t.closest('#loginBtn2')){ openLogin(); return; }
   if(t.closest('#logoutBtn')){ logout(); return; }
   if(t.closest('#settingsBtn')){ openSettings(); return; }
+  // 달력
   if(t.closest('#addBtn')){ openEventForm(null); return; }
   if(t.closest('#manageCats')){ openCatManager(); return; }
-  const chip = t.closest('.chip[data-cat]');
-  if(chip){
-    const id = chip.dataset.cat;
-    state.hidden.has(id) ? state.hidden.delete(id) : state.hidden.add(id);
-    store.set('cal_hidden', [...state.hidden]); render(); return;
-  }
-  const evCard = t.closest('.ev.editable');
-  if(evCard){ const ev = state.events.find(x=>x.id===evCard.dataset.id); if(ev) openEventForm(ev); return; }
-  const cell = t.closest('.cell');
+  const chip=t.closest('.chip[data-cat]');
+  if(chip){ const id=chip.dataset.cat; state.hidden.has(id)?state.hidden.delete(id):state.hidden.add(id); store.set('cal_hidden',[...state.hidden]); renderCal(); return; }
+  const evCard=t.closest('.ev.editable');
+  if(evCard){ const ev=state.events.find(x=>x.id===evCard.dataset.id); if(ev) openEventForm(ev); return; }
+  const cell=t.closest('.cell');
   if(cell){
-    state.selected = cell.dataset.date;
-    const d = parseYmd(state.selected);
+    state.selected=cell.dataset.date; const d=parseYmd(state.selected);
     if(d.getMonth()!==state.month){ state.year=d.getFullYear(); state.month=d.getMonth(); }
-    render();
-    if(window.innerWidth<=820) $('#panel').scrollIntoView({behavior:'smooth', block:'start'});
+    renderCal(); if(window.innerWidth<=820) $('#panel').scrollIntoView({behavior:'smooth',block:'start'});
+    return;
   }
+  // 출퇴근 — 내 기록
+  if(t.closest('#sMy')){ att.sub='my'; renderAtt(); loadMyAtt(); return; }
+  if(t.closest('#sAll')){ att.sub='all'; renderAtt(); loadAllAtt(); return; }
+  if(t.closest('#punchIn')){ readForm(); att.draft.in=nowHM(); $('#aIn').value=att.draft.in; await saveDraft(`출근 ${att.draft.in} 기록했어요`); return; }
+  if(t.closest('#punchOut')){ readForm(); att.draft.out=nowHM(); $('#aOut').value=att.draft.out; await saveDraft(`퇴근 ${att.draft.out} 기록했어요. 수고하셨어요!`); return; }
+  if(t.closest('#aSave')){ await saveDraft(); return; }
+  if(t.closest('#aDelete')){
+    if(!confirm(`${fmtDateKo(att.formDate)} 기록을 삭제할까요?`)) return;
+    const res=await editorPost('deleteAttendance',{id:att.draft.id}); if(res){ toast('삭제했어요'); await loadMyAtt(); } return;
+  }
+  if(t.closest('#dPrev')){ att.formDate=addDays(att.formDate,-1); loadDraft(); renderAtt(); return; }
+  if(t.closest('#dNext')){ att.formDate=addDays(att.formDate,1); loadDraft(); renderAtt(); return; }
+  const pill=t.closest('[data-lunch]');
+  if(pill){ readForm(); att.draft.lunchMin=pill.dataset.lunch; $('#aLunch').value=''; document.querySelectorAll('[data-lunch]').forEach(p=>p.classList.toggle('on',p===pill)); updateWorkSum(); return; }
+  if(t.closest('#mPrev')){ att.myM--; if(att.myM<0){att.myM=11; att.myY--;} loadMyAtt(); return; }
+  if(t.closest('#mNext')){ att.myM++; if(att.myM>11){att.myM=0; att.myY++;} loadMyAtt(); return; }
+  const myRow=t.closest('[data-mydate]');
+  if(myRow){
+    const d=myRow.dataset.mydate;
+    if(!withinEditDays(d)){ toast(isAdmin()?'지난 기록은 「전체 관리」에서 고칠 수 있어요':'지난 기록은 관리자에게 수정을 요청해 주세요'); return; }
+    att.formDate=d; loadDraft(); renderAtt(); window.scrollTo({top:0,behavior:'smooth'}); return;
+  }
+  // 출퇴근 — 전체 관리
+  if(t.closest('#aPrevM')){ att.allM--; if(att.allM<0){att.allM=11; att.allY--;} loadAllAtt(); return; }
+  if(t.closest('#aNextM')){ att.allM++; if(att.allM>11){att.allM=0; att.allY++;} loadAllAtt(); return; }
+  if(t.closest('#aCsv')){ downloadCsv(); return; }
+  if(t.closest('#aAdd')){ openAttModal(null); return; }
+  const fRow=t.closest('[data-filter]');
+  if(fRow){ att.filter = att.filter===fRow.dataset.filter ? '' : fRow.dataset.filter; renderAtt(); return; }
+  const aRow=t.closest('[data-attid]');
+  if(aRow){ const r=att.allRecords.find(x=>x.id===aRow.dataset.attid); if(r) openAttModal(r); return; }
 });
-$('#prevBtn').onclick = () => { state.month--; if(state.month<0){state.month=11; state.year--;} render(); };
-$('#nextBtn').onclick = () => { state.month++; if(state.month>11){state.month=0; state.year++;} render(); };
-$('#todayBtn').onclick = () => { const t=new Date(); state.year=t.getFullYear(); state.month=t.getMonth(); state.selected=todayStr(); render(); };
-$('#vMonth').onclick = () => { state.view='month'; render(); };
-$('#vList').onclick = () => { state.view='list'; render(); };
-$('#refreshBtn').onclick = () => refresh(false);
-document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
-document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible' && !$('#overlay').classList.contains('show')) refresh(true); });
-setInterval(() => { if(document.visibilityState==='visible' && !$('#overlay').classList.contains('show')) refresh(true); }, 3*60*1000);
+document.addEventListener('change', e=>{
+  if(e.target.id==='aFilter'){ att.filter=e.target.value; renderAtt(); }
+  if(e.target.id==='aOt'){ $('#otWrap').style.display=e.target.checked?'':'none'; updateWorkSum(); }
+});
+document.addEventListener('input', e=>{
+  if(['aIn','aOut','aOtMin'].includes(e.target.id)) updateWorkSum();
+  if(e.target.id==='aLunch'){ document.querySelectorAll('[data-lunch]').forEach(p=>p.classList.remove('on')); if(e.target.value==='') { att.draft.lunchMin='0'; } updateWorkSum(); }
+});
+$('#tCal').onclick=()=>setTab('cal');
+$('#tAtt').onclick=()=>setTab('att');
+$('#prevBtn').onclick=()=>{ state.month--; if(state.month<0){state.month=11; state.year--;} renderCal(); };
+$('#nextBtn').onclick=()=>{ state.month++; if(state.month>11){state.month=0; state.year++;} renderCal(); };
+$('#todayBtn').onclick=()=>{ const t=new Date(); state.year=t.getFullYear(); state.month=t.getMonth(); state.selected=todayStr(); renderCal(); };
+$('#vMonth').onclick=()=>{ state.view='month'; renderCal(); };
+$('#vList').onclick=()=>{ state.view='list'; renderCal(); };
+$('#refreshBtn').onclick=()=>{ if(state.tab==='cal') refresh(false); else loadAtt(); };
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); });
+const modalOpen=()=>$('#overlay').classList.contains('show');
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState!=='visible' || modalOpen()) return;
+  if(state.tab==='cal') refresh(true);
+  else if(att.lastToday!==todayStr()){ att.lastToday=todayStr(); att.formDate=todayStr(); loadAtt(); } // 자정이 지났으면 오늘로
+});
+setInterval(()=>{ if(document.visibilityState==='visible' && !modalOpen() && state.tab==='cal') refresh(true); }, 3*60*1000);
 
+render();
 refresh(false).then(verifyLogin);
 </script>
 </body>
