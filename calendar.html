@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="남씨네 달력">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#8b5e3c">
+<link rel="manifest" href="calendar-manifest.json">
+<link rel="icon" type="image/png" href="calendar-icon-192.png">
+<link rel="apple-touch-icon" href="calendar-apple-touch.png">
+<title>남씨네 달력</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#222;--sub:#777;--line:#e6e1d6;--accent:#8b5e3c;--sun:#d64545;--sat:#3a6fd8}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;background:var(--bg);color:var(--ink);-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font-family:inherit;font-size:14px}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px}
+.badge{font-size:11px;font-weight:500;background:#fff3cd;color:#8a6d00;padding:2px 8px;border-radius:10px}
+.nav{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#faf8f3}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.danger{color:#c62828;border-color:#f0c4c4}
+.btn.small{padding:4px 9px;font-size:12px}
+.btn.icon{padding:7px 10px}
+.month-title{font-weight:700;font-size:16px;min-width:108px;text-align:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--card);padding:7px 12px;cursor:pointer}
+.seg button.on{background:var(--ink);color:#fff}
+.user{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:6px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:20px;padding:5px 12px;font-size:13px;cursor:pointer;user-select:none}
+.chip .dot{width:10px;height:10px;border-radius:50%}
+.chip.off{opacity:.45}
+.chip.off .dot{background:#bbb!important}
+.chip.manage{border-style:dashed;color:var(--sub)}
+main{display:grid;grid-template-columns:1fr 340px;gap:16px;padding:0 16px 24px}
+main.list{grid-template-columns:1fr}
+main.list .panel{display:none}
+.cal{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.dow,.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.dow div{padding:8px;text-align:center;font-size:12px;color:var(--sub);border-bottom:1px solid var(--line)}
+.dow div:first-child{color:var(--sun)}
+.dow div:last-child{color:var(--sat)}
+.cell{min-height:106px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px;cursor:pointer;overflow:hidden}
+.cell:nth-child(7n){border-right:0}
+.cell:hover{background:#fcfbf8}
+.cell.other{background:#faf9f6}
+.cell.other .dnum{color:#c4c0b8!important}
+.cell.sel{box-shadow:inset 0 0 0 2px var(--accent)}
+.dnum{font-size:12px;margin-bottom:3px;display:inline-block;min-width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%}
+.cell.sun .dnum{color:var(--sun)}
+.cell.sat .dnum{color:var(--sat)}
+.cell.today .dnum{background:var(--accent);color:#fff!important}
+.bar{font-size:11.5px;padding:2px 5px;border-radius:4px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more{font-size:11px;color:var(--sub);padding-left:4px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;align-self:start;position:sticky;top:74px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.panel-head h3{margin:0;font-size:16px}
+.empty{color:var(--sub);font-size:13px;padding:18px 0;text-align:center}
+.ev{border:1px solid var(--line);border-left:4px solid #999;border-radius:8px;padding:9px 11px;margin-bottom:8px;background:#fff}
+.ev.editable{cursor:pointer}
+.ev.editable:hover{background:#fcfbf8}
+.ev-top{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.tag{font-size:11px;padding:1px 7px;border-radius:10px}
+.time{font-size:12px;color:var(--sub)}
+.ev-title{font-weight:600;font-size:14px}
+.ev-meta{font-size:12.5px;color:#555;margin-top:3px}
+.ev-memo{font-size:12.5px;color:#555;margin-top:4px;white-space:pre-wrap}
+.ev-by{font-size:11px;color:#aaa;margin-top:5px}
+.list-wrap{padding:6px 16px 16px}
+.list-date{font-weight:700;font-size:14px;margin:16px 0 8px;display:flex;gap:8px;align-items:baseline}
+.list-date small{color:var(--sub);font-weight:400}
+.list-date.today-row{color:var(--accent)}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+.overlay.show{display:flex}
+.modal{background:#fff;border-radius:14px;width:100%;max-width:440px;max-height:90vh;overflow:auto;padding:18px}
+.modal h3{margin:0 0 14px;font-size:17px}
+.field{margin-bottom:11px}
+.field label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
+.field input,.field select,.field textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:#fff}
+.field textarea{min-height:70px;resize:vertical}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.actions .left{margin-right:auto}
+.cat-row{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.cat-row input[type=text]{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.cat-row input[type=color]{width:38px;height:36px;border:1px solid var(--line);border-radius:8px;padding:2px;background:#fff;flex:none}
+.hint{font-size:12px;color:var(--sub);margin-top:6px;line-height:1.5}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.show{opacity:1}
+.loading{position:fixed;top:0;left:0;height:3px;background:var(--accent);z-index:40;width:0;transition:width .4s}
+.loading.on{width:70%}
+@media(max-width:820px){
+  main{grid-template-columns:1fr}
+  .panel{position:static}
+  .cell{min-height:70px;padding:2px}
+  .bar{font-size:10px;padding:1px 3px;border-radius:3px}
+  .brand{width:100%}
+  .nav{margin-left:0;width:100%}
+  .nav .spacer{flex:1}
+}
+</style>
+</head>
+<body>
+<div class="loading" id="loading"></div>
+<header>
+  <div class="brand">남씨네 생산·판매 달력 <span class="badge" id="demoBadge" style="display:none">체험 모드</span></div>
+  <div class="nav">
+    <button class="btn icon" id="prevBtn" aria-label="이전 달">‹</button>
+    <div class="month-title" id="monthTitle"></div>
+    <button class="btn icon" id="nextBtn" aria-label="다음 달">›</button>
+    <button class="btn" id="todayBtn">오늘</button>
+    <div class="seg"><button id="vMonth" class="on">달력</button><button id="vList">목록</button></div>
+    <span class="spacer"></span>
+    <button class="btn icon" id="refreshBtn" title="새로고침">⟳</button>
+    <div class="user" id="userBox"></div>
+  </div>
+</header>
+
+<div class="chips" id="chips"></div>
+
+<main id="main">
+  <section class="cal" id="cal"></section>
+  <aside class="panel" id="panel"></aside>
+</main>
+
+<div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== 설정 ===== */
+// GAS 웹앱 배포 후 받은 URL을 넣으세요. 비워두면 이 기기에서만 저장되는 체험 모드로 동작합니다.
+const GAS_URL = '';
+const DEMO = !GAS_URL;
+const PALETTE = ['#E5484D','#F5A524','#3E7BFA','#30A46C','#8E4EC6','#E5732E','#12A594','#D6409F','#6E6A62'];
+const DOW = ['일','월','화','수','목','금','토'];
+
+/* ===== 유틸 ===== */
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const todayStr = () => ymd(new Date());
+const parseYmd = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d); };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nowStamp = () => { const d=new Date(); return ymd(d)+' '+pad(d.getHours())+':'+pad(d.getMinutes()); };
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const store = {
+  get(k,d){ try{ const v=localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+function textOn(hex){
+  const h = (hex||'#999999').replace('#','');
+  const r=parseInt(h.substr(0,2),16), g=parseInt(h.substr(2,2),16), b=parseInt(h.substr(4,2),16);
+  return (r*299+g*587+b*114)/1000 > 165 ? '#222' : '#fff';
+}
+function fmtDateKo(s){ const d=parseYmd(s); return `${d.getMonth()+1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`; }
+let toastTimer;
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600); }
+function loading(on){ $('#loading').classList.toggle('on', on); }
+
+/* ===== 상태 ===== */
+const now = new Date();
+const state = {
+  cats: [], events: [],
+  year: now.getFullYear(), month: now.getMonth(),
+  selected: todayStr(), view: 'month',
+  hidden: new Set(store.get('cal_hidden', [])),
+  editor: store.get('cal_editor', null)  // {name, pin}
+};
+
+/* ===== 체험 모드 백엔드 (GAS와 같은 규칙) ===== */
+const demo = {
+  cache: null,
+  data(){
+    if(this.cache) return this.cache;
+    let d = store.get('cal_demo', null);
+    if(!d){
+      const t = new Date(), y=t.getFullYear(), m=t.getMonth();
+      const day = n => ymd(new Date(y, m, n));
+      d = {
+        cats: [
+          {id:'c1',name:'생산',color:'#E5484D',order:1},
+          {id:'c2',name:'충대식당',color:'#F5A524',order:2},
+          {id:'c3',name:'앙금절편 입고',color:'#3E7BFA',order:3},
+          {id:'c4',name:'블로그 촬영',color:'#30A46C',order:4}
+        ],
+        events: [
+          {id:'e1',date:todayStr(),time:'06:00',categoryId:'c1',title:'가래떡 생산',item:'가래떡',qty:'40kg',assignee:'생산팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()},
+          {id:'e2',date:todayStr(),time:'10:30',categoryId:'c2',title:'충대식당 납품',item:'절편',qty:'200개',assignee:'판매팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()},
+          {id:'e3',date:day(Math.min(t.getDate()+2,28)),time:'',categoryId:'c3',title:'앙금절편 입고',item:'앙금절편',qty:'30박스',assignee:'',memo:'냉동창고 자리 비워두기',updatedBy:'사장님',updatedAt:nowStamp()},
+          {id:'e4',date:day(Math.min(t.getDate()+4,28)),time:'14:00',categoryId:'c4',title:'신제품 블로그 촬영',item:'',qty:'',assignee:'판매팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()}
+        ],
+        editors: [{name:'사장님',pin:'0000'}]
+      };
+    }
+    this.cache = d; return d;
+  },
+  save(){ store.set('cal_demo', this.cache); },
+  load(){ const d=this.data(); return {ok:true, categories:d.cats, events:d.events}; },
+  post(p){
+    const d = this.data();
+    const ed = d.editors.find(e => e.pin === String(p.pin||'').trim());
+    if(!ed) return {ok:false, code:'AUTH', error:'PIN이 맞지 않아요'};
+    switch(p.action){
+      case 'login': return {ok:true, name:ed.name};
+      case 'saveEvent': {
+        const ev = {...p.event, updatedBy:ed.name, updatedAt:nowStamp()};
+        const err = validateEvent(ev, d.cats); if(err) return {ok:false, error:err};
+        if(!ev.id){ ev.id = uid('e_'); d.events.push(ev); }
+        else { const i=d.events.findIndex(x=>x.id===ev.id); if(i<0) return {ok:false,error:'일정을 찾을 수 없어요'}; d.events[i]=ev; }
+        this.save(); return {ok:true, event:ev};
+      }
+      case 'deleteEvent': d.events = d.events.filter(x=>x.id!==p.id); this.save(); return {ok:true};
+      case 'saveCategory': {
+        const c = {...p.category}; c.name=String(c.name||'').trim();
+        if(!c.name) return {ok:false,error:'카테고리 이름을 입력해 주세요'};
+        if(!c.id){ c.id=uid('c_'); c.order=(Math.max(0,...d.cats.map(x=>+x.order||0)))+1; d.cats.push(c); }
+        else { const i=d.cats.findIndex(x=>x.id===c.id); if(i<0) return {ok:false,error:'카테고리를 찾을 수 없어요'}; d.cats[i]={...d.cats[i],...c}; }
+        this.save(); return {ok:true};
+      }
+      case 'deleteCategory': {
+        const n = d.events.filter(e=>e.categoryId===p.id).length;
+        if(n) return {ok:false, error:`이 카테고리를 쓰는 일정이 ${n}개 있어서 삭제할 수 없어요`};
+        d.cats = d.cats.filter(c=>c.id!==p.id); this.save(); return {ok:true};
+      }
+    }
+    return {ok:false, error:'알 수 없는 요청'};
+  }
+};
+function validateEvent(ev, cats){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(ev.date||'')) return '날짜를 확인해 주세요';
+  if(!String(ev.title||'').trim()) return '제목을 입력해 주세요';
+  if(!cats.some(c=>c.id===ev.categoryId)) return '카테고리를 선택해 주세요';
+  return '';
+}
+
+/* ===== API ===== */
+async function apiLoad(){
+  if(DEMO) return demo.load();
+  const r = await fetch(GAS_URL + '?action=load&t=' + Date.now());
+  return r.json();
+}
+async function apiPost(payload){
+  if(DEMO) return demo.post(payload);
+  const r = await fetch(GAS_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload)});
+  return r.json();
+}
+async function editorPost(action, extra){
+  if(!state.editor){ openLogin(); return null; }
+  loading(true);
+  try{
+    const res = await apiPost({action, pin:state.editor.pin, ...extra});
+    if(!res.ok){ toast(res.error || '저장하지 못했어요'); if(res.code==='AUTH') logout(true); return null; }
+    return res;
+  }catch(e){ toast('연결 오류: ' + e.message); return null; }
+  finally{ loading(false); }
+}
+async function refresh(silent){
+  if(!silent) loading(true);
+  try{
+    const res = await apiLoad();
+    if(!res.ok) throw new Error(res.error || '불러오기 실패');
+    state.cats = (res.categories||[]).map(c=>({...c, order:+c.order||0})).sort((a,b)=>a.order-b.order);
+    state.events = res.events || [];
+    render();
+  }catch(e){ toast('불러오기 실패: ' + e.message); }
+  finally{ loading(false); }
+}
+
+/* ===== 데이터 가공 ===== */
+const catById = id => state.cats.find(c=>c.id===id);
+function visibleEvents(){
+  return state.events.filter(e => catById(e.categoryId) && !state.hidden.has(e.categoryId));
+}
+function sortEvents(list){
+  return list.sort((a,b)=>{
+    const ta=a.time||'', tb=b.time||'';
+    if(ta!==tb){ if(!ta) return -1; if(!tb) return 1; return ta<tb?-1:1; }
+    return (catById(a.categoryId)?.order||0) - (catById(b.categoryId)?.order||0);
+  });
+}
+function groupByDate(){
+  const g = {};
+  visibleEvents().forEach(e => (g[e.date] = g[e.date] || []).push(e));
+  Object.values(g).forEach(sortEvents);
+  return g;
+}
+
+/* ===== 렌더링 ===== */
+function render(){
+  $('#demoBadge').style.display = DEMO ? '' : 'none';
+  $('#monthTitle').textContent = state.view==='month' ? `${state.year}년 ${state.month+1}월` : '다가오는 일정';
+  ['prevBtn','nextBtn'].forEach(id => $('#'+id).style.visibility = state.view==='month' ? 'visible' : 'hidden');
+  $('#vMonth').classList.toggle('on', state.view==='month');
+  $('#vList').classList.toggle('on', state.view==='list');
+  $('#userBox').innerHTML = state.editor
+    ? `<span>✏️ ${esc(state.editor.name)}</span><button class="btn small" id="logoutBtn">로그아웃</button>`
+    : `<button class="btn" id="loginBtn">🔒 팀장 로그인</button>`;
+  renderChips();
+  if(state.view==='month'){ $('#main').classList.remove('list'); renderMonth(); renderDay(); }
+  else { $('#main').classList.add('list'); renderList(); }
+}
+
+function renderChips(){
+  let h = state.cats.map(c => `<span class="chip ${state.hidden.has(c.id)?'off':''}" data-cat="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('');
+  if(state.editor) h += `<span class="chip manage" id="manageCats">⚙ 카테고리 관리</span>`;
+  $('#chips').innerHTML = h;
+}
+
+function barHtml(e){
+  const c = catById(e.categoryId);
+  const label = (e.time ? e.time+' ' : '') + e.title;
+  return `<div class="bar" style="background:${esc(c.color)};color:${textOn(c.color)}" title="${esc(c.name+' · '+label)}">${esc(label)}</div>`;
+}
+
+function renderMonth(){
+  const y=state.year, m=state.month;
+  const first = new Date(y,m,1), days = new Date(y,m+1,0).getDate();
+  const cells = Math.ceil((first.getDay()+days)/7)*7;
+  const start = new Date(y,m,1-first.getDay());
+  const g = groupByDate(), today = todayStr();
+  let h = `<div class="dow">${DOW.map(d=>`<div>${d}</div>`).join('')}</div><div class="grid">`;
+  for(let i=0;i<cells;i++){
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate()+i);
+    const ds = ymd(d), evs = g[ds] || [];
+    const cls = ['cell', d.getMonth()!==m?'other':'', d.getDay()===0?'sun':'', d.getDay()===6?'sat':'', ds===today?'today':'', ds===state.selected?'sel':''].join(' ');
+    h += `<div class="${cls}" data-date="${ds}"><span class="dnum">${d.getDate()}</span>${evs.slice(0,3).map(barHtml).join('')}${evs.length>3?`<div class="more">+${evs.length-3}개</div>`:''}</div>`;
+  }
+  $('#cal').innerHTML = h + '</div>';
+}
+
+function evCardHtml(e){
+  const c = catById(e.categoryId);
+  const meta = [e.item&&`품목 ${esc(e.item)}`, e.qty&&`수량 ${esc(e.qty)}`, e.assignee&&`담당 ${esc(e.assignee)}`].filter(Boolean).join(' · ');
+  return `<div class="ev ${state.editor?'editable':''}" data-id="${esc(e.id)}" style="border-left-color:${esc(c.color)}">
+    <div class="ev-top"><span class="tag" style="background:${esc(c.color)};color:${textOn(c.color)}">${esc(c.name)}</span>${e.time?`<span class="time">${esc(e.time)}</span>`:''}</div>
+    <div class="ev-title">${esc(e.title)}</div>
+    ${meta?`<div class="ev-meta">${meta}</div>`:''}
+    ${e.memo?`<div class="ev-memo">${esc(e.memo)}</div>`:''}
+    ${e.updatedBy?`<div class="ev-by">${esc(e.updatedBy)} · ${esc(e.updatedAt)}</div>`:''}
+  </div>`;
+}
+
+function renderDay(){
+  const evs = groupByDate()[state.selected] || [];
+  $('#panel').innerHTML = `<div class="panel-head"><h3>${fmtDateKo(state.selected)}</h3>${state.editor?'<button class="btn primary small" id="addBtn">+ 일정 추가</button>':''}</div>
+    ${evs.length ? evs.map(evCardHtml).join('') : '<div class="empty">일정이 없어요</div>'}`;
+}
+
+function renderList(){
+  const g = groupByDate(), today = todayStr();
+  const end = new Date(); end.setDate(end.getDate()+60);
+  const endStr = ymd(end);
+  const dates = Object.keys(g).filter(d => d>=today && d<=endStr).sort();
+  let h = `<div class="list-wrap">`;
+  if(state.editor) h += `<div style="margin-top:10px"><button class="btn primary small" id="addBtn">+ 일정 추가</button></div>`;
+  if(!dates.length) h += '<div class="empty">앞으로 60일 동안 일정이 없어요</div>';
+  dates.forEach(d => {
+    h += `<div class="list-date ${d===today?'today-row':''}">${fmtDateKo(d)} ${d===today?'<small>오늘</small>':''}</div>` + g[d].map(evCardHtml).join('');
+  });
+  $('#cal').innerHTML = h + '</div>';
+}
+
+/* ===== 모달 ===== */
+function openModal(html){ $('#modal').innerHTML = html; $('#overlay').classList.add('show'); }
+function closeModal(){ $('#overlay').classList.remove('show'); $('#modal').innerHTML=''; }
+
+function openLogin(){
+  openModal(`<h3>팀장 로그인</h3>
+    <div class="field"><label>PIN 번호</label><input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN 입력"></div>
+    ${DEMO?'<div class="hint">체험 모드 PIN: 0000</div>':'<div class="hint">PIN은 구글 시트의 「팀장」 탭에서 관리해요.</div>'}
+    <div class="actions"><button class="btn" data-close>취소</button><button class="btn primary" id="doLogin">로그인</button></div>`);
+  const inp = $('#pinInput'); inp.focus();
+  inp.addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+  $('#doLogin').onclick = doLogin;
+}
+async function doLogin(){
+  const pin = $('#pinInput').value.trim();
+  if(!pin) return;
+  loading(true);
+  try{
+    const res = await apiPost({action:'login', pin});
+    if(!res.ok){ toast(res.error||'로그인 실패'); return; }
+    state.editor = {name:res.name, pin};
+    store.set('cal_editor', state.editor);
+    closeModal(); render(); toast(`${res.name}님, 이제 일정을 수정할 수 있어요`);
+  }catch(e){ toast('연결 오류: '+e.message); }
+  finally{ loading(false); }
+}
+function logout(expired){
+  state.editor = null; store.del('cal_editor'); render();
+  toast(expired ? 'PIN이 바뀌어서 로그아웃됐어요' : '로그아웃했어요');
+}
+
+function openEventForm(ev){
+  if(!state.cats.length){ toast('먼저 카테고리를 만들어 주세요'); return; }
+  const e = ev || {date:state.view==='month'?state.selected:todayStr(), time:'', categoryId:state.cats[0].id, title:'', item:'', qty:'', assignee:'', memo:''};
+  openModal(`<h3>${ev?'일정 수정':'일정 추가'}</h3>
+    <div class="row2">
+      <div class="field"><label>날짜 *</label><input id="fDate" type="date" value="${esc(e.date)}"></div>
+      <div class="field"><label>시간 (선택)</label><input id="fTime" type="time" value="${esc(e.time)}"></div>
+    </div>
+    <div class="field"><label>카테고리 *</label><select id="fCat">${state.cats.map(c=>`<option value="${esc(c.id)}" ${c.id===e.categoryId?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>제목 *</label><input id="fTitle" type="text" value="${esc(e.title)}" placeholder="예) 충대식당 납품"></div>
+    <div class="row2">
+      <div class="field"><label>품목</label><input id="fItem" type="text" value="${esc(e.item)}" placeholder="예) 절편"></div>
+      <div class="field"><label>수량</label><input id="fQty" type="text" value="${esc(e.qty)}" placeholder="예) 200개"></div>
+    </div>
+    <div class="field"><label>담당</label><input id="fAssignee" type="text" value="${esc(e.assignee)}" placeholder="예) 생산팀 / 홍길동"></div>
+    <div class="field"><label>메모</label><textarea id="fMemo">${esc(e.memo)}</textarea></div>
+    <div class="actions">
+      ${ev?'<button class="btn danger left" id="fDelete">삭제</button>':''}
+      <button class="btn" data-close>취소</button><button class="btn primary" id="fSave">저장</button>
+    </div>`);
+  $('#fSave').onclick = async () => {
+    const data = {
+      id: ev?.id || '', date:$('#fDate').value, time:$('#fTime').value, categoryId:$('#fCat').value,
+      title:$('#fTitle').value.trim(), item:$('#fItem').value.trim(), qty:$('#fQty').value.trim(),
+      assignee:$('#fAssignee').value.trim(), memo:$('#fMemo').value.trim()
+    };
+    const err = validateEvent(data, state.cats); if(err){ toast(err); return; }
+    const res = await editorPost('saveEvent', {event:data});
+    if(res){
+      closeModal(); toast('저장했어요');
+      state.selected = data.date;
+      const d = parseYmd(data.date); state.year=d.getFullYear(); state.month=d.getMonth();
+      await refresh(true);
+    }
+  };
+  if(ev) $('#fDelete').onclick = async () => {
+    if(!confirm(`「${ev.title}」 일정을 삭제할까요?`)) return;
+    const res = await editorPost('deleteEvent', {id:ev.id});
+    if(res){ closeModal(); toast('삭제했어요'); await refresh(true); }
+  };
+}
+
+function openCatManager(){
+  const rows = state.cats.map(c => `<div class="cat-row" data-id="${esc(c.id)}">
+      <input type="color" value="${esc(c.color)}"><input type="text" value="${esc(c.name)}">
+      <button class="btn small" data-act="save">저장</button><button class="btn small danger" data-act="del">삭제</button>
+    </div>`).join('');
+  const next = PALETTE[state.cats.length % PALETTE.length];
+  openModal(`<h3>카테고리 관리</h3>${rows}
+    <div class="cat-row" data-id="" style="margin-top:14px">
+      <input type="color" value="${next}"><input type="text" placeholder="새 카테고리 이름 (예: 명절 주문)">
+      <button class="btn small primary" data-act="save">추가</button>
+    </div>
+    <div class="hint">일정이 남아 있는 카테고리는 삭제할 수 없어요. 그 일정들을 먼저 다른 카테고리로 옮기거나 삭제해 주세요.</div>
+    <div class="actions"><button class="btn" data-close>닫기</button></div>`);
+  $('#modal').querySelectorAll('.cat-row button').forEach(b => b.onclick = async () => {
+    const row = b.closest('.cat-row'), id = row.dataset.id;
+    if(b.dataset.act==='save'){
+      const name = row.querySelector('input[type=text]').value.trim();
+      if(!name){ toast('이름을 입력해 주세요'); return; }
+      const res = await editorPost('saveCategory', {category:{id, name, color:row.querySelector('input[type=color]').value}});
+      if(res){ toast(id?'저장했어요':'추가했어요'); await refresh(true); openCatManager(); }
+    } else {
+      const c = catById(id);
+      if(!confirm(`「${c.name}」 카테고리를 삭제할까요?`)) return;
+      const res = await editorPost('deleteCategory', {id});
+      if(res){ state.hidden.delete(id); store.set('cal_hidden',[...state.hidden]); toast('삭제했어요'); await refresh(true); openCatManager(); }
+    }
+  });
+}
+
+/* ===== 이벤트 ===== */
+document.addEventListener('click', e => {
+  const t = e.target;
+  if(t.closest('[data-close]') || t.id==='overlay'){ closeModal(); return; }
+  if(t.closest('#loginBtn')){ openLogin(); return; }
+  if(t.closest('#logoutBtn')){ logout(); return; }
+  if(t.closest('#addBtn')){ openEventForm(null); return; }
+  if(t.closest('#manageCats')){ openCatManager(); return; }
+  const chip = t.closest('.chip[data-cat]');
+  if(chip){
+    const id = chip.dataset.cat;
+    state.hidden.has(id) ? state.hidden.delete(id) : state.hidden.add(id);
+    store.set('cal_hidden', [...state.hidden]); render(); return;
+  }
+  const evCard = t.closest('.ev.editable');
+  if(evCard){ const ev = state.events.find(x=>x.id===evCard.dataset.id); if(ev) openEventForm(ev); return; }
+  const cell = t.closest('.cell');
+  if(cell){
+    state.selected = cell.dataset.date;
+    const d = parseYmd(state.selected);
+    if(d.getMonth()!==state.month){ state.year=d.getFullYear(); state.month=d.getMonth(); }
+    render();
+    if(window.innerWidth<=820) $('#panel').scrollIntoView({behavior:'smooth', block:'start'});
+  }
+});
+$('#prevBtn').onclick = () => { state.month--; if(state.month<0){state.month=11; state.year--;} render(); };
+$('#nextBtn').onclick = () => { state.month++; if(state.month>11){state.month=0; state.year++;} render(); };
+$('#todayBtn').onclick = () => { const t=new Date(); state.year=t.getFullYear(); state.month=t.getMonth(); state.selected=todayStr(); render(); };
+$('#vMonth').onclick = () => { state.view='month'; render(); };
+$('#vList').onclick = () => { state.view='list'; render(); };
+$('#refreshBtn').onclick = () => refresh(false);
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible' && !$('#overlay').classList.contains('show')) refresh(true); });
+setInterval(() => { if(document.visibilityState==='visible' && !$('#overlay').classList.contains('show')) refresh(true); }, 3*60*1000);
+
+refresh(false);
+</script>
+</body>
+</html>
