@@ -196,7 +196,7 @@ const demo = {
           {id:'e3',date:day(Math.min(t.getDate()+2,28)),time:'',categoryId:'c3',title:'앙금절편 입고',item:'앙금절편',qty:'30박스',assignee:'',memo:'냉동창고 자리 비워두기',updatedBy:'사장님',updatedAt:nowStamp()},
           {id:'e4',date:day(Math.min(t.getDate()+4,28)),time:'14:00',categoryId:'c4',title:'신제품 블로그 촬영',item:'',qty:'',assignee:'판매팀',memo:'',updatedBy:'사장님',updatedAt:nowStamp()}
         ],
-        editors: [{name:'사장님',pin:'0000'}]
+        editors: [{name:'사장님',pin:'0000',role:'admin'}]
       };
     }
     this.cache = d; return d;
@@ -207,8 +207,35 @@ const demo = {
     const d = this.data();
     const ed = d.editors.find(e => e.pin === String(p.pin||'').trim());
     if(!ed) return {ok:false, code:'AUTH', error:'PIN이 맞지 않아요'};
+    const isAdmin = ed.role==='admin';
+    const checkPin = (pin, except) => !/^\d{4,12}$/.test(pin) ? 'PIN은 숫자 4~12자리로 정해 주세요'
+      : d.editors.some(e=>e.pin===pin && e.name!==except) ? '사용할 수 없는 PIN이에요. 다른 번호로 정해 주세요' : '';
+    if(['listEditors','saveEditor','deleteEditor'].includes(p.action) && !isAdmin) return {ok:false, error:'관리자만 할 수 있어요'};
     switch(p.action){
-      case 'login': return {ok:true, name:ed.name};
+      case 'login': return {ok:true, name:ed.name, isAdmin};
+      case 'changePin': { const np=String(p.newPin||'').trim(); const err=checkPin(np, ed.name); if(err) return {ok:false,error:err}; ed.pin=np; this.save(); return {ok:true}; }
+      case 'listEditors': return {ok:true, editors:d.editors.map(e=>({name:e.name, role:e.role||''}))};
+      case 'saveEditor': {
+        const x=p.editor||{}, name=String(x.name||'').trim(), np=String(x.newPin||'').trim(), role=x.role==='admin'?'admin':'';
+        if(!name) return {ok:false,error:'이름을 입력해 주세요'};
+        if(d.editors.some(e=>e.name===name && e.name!==x.origName)) return {ok:false,error:'같은 이름의 팀장이 이미 있어요'};
+        if(x.origName){
+          const cur=d.editors.find(e=>e.name===x.origName); if(!cur) return {ok:false,error:'팀장을 찾을 수 없어요'};
+          if(np){ const err=checkPin(np,x.origName); if(err) return {ok:false,error:err}; }
+          if(!d.editors.some(e=>e.role==='admin' && e.name!==x.origName) && role!=='admin') return {ok:false,error:'관리자는 최소 한 명 있어야 해요'};
+          cur.name=name; cur.role=role; if(np) cur.pin=np;
+        } else {
+          const err=checkPin(np,null); if(err) return {ok:false,error:err};
+          d.editors.push({name, pin:np, role});
+        }
+        this.save(); return {ok:true};
+      }
+      case 'deleteEditor': {
+        if(p.name===ed.name) return {ok:false,error:'본인은 삭제할 수 없어요'};
+        const t=d.editors.find(e=>e.name===p.name); if(!t) return {ok:false,error:'팀장을 찾을 수 없어요'};
+        if(t.role==='admin' && d.editors.filter(e=>e.role==='admin').length<2) return {ok:false,error:'관리자는 최소 한 명 있어야 해요'};
+        d.editors=d.editors.filter(e=>e.name!==p.name); this.save(); return {ok:true};
+      }
       case 'saveEvent': {
         const ev = {...p.event, updatedBy:ed.name, updatedAt:nowStamp()};
         const err = validateEvent(ev, d.cats); if(err) return {ok:false, error:err};
@@ -300,7 +327,7 @@ function render(){
   $('#vMonth').classList.toggle('on', state.view==='month');
   $('#vList').classList.toggle('on', state.view==='list');
   $('#userBox').innerHTML = state.editor
-    ? `<span>✏️ ${esc(state.editor.name)}</span><button class="btn small" id="logoutBtn">로그아웃</button>`
+    ? `<span>✏️ ${esc(state.editor.name)}${state.editor.isAdmin?' (관리자)':''}</span><button class="btn small" id="settingsBtn">⚙ 설정</button><button class="btn small" id="logoutBtn">로그아웃</button>`
     : `<button class="btn" id="loginBtn">🔒 팀장 로그인</button>`;
   renderChips();
   if(state.view==='month'){ $('#main').classList.remove('list'); renderMonth(); renderDay(); }
@@ -387,7 +414,7 @@ async function doLogin(){
   try{
     const res = await apiPost({action:'login', pin});
     if(!res.ok){ toast(res.error||'로그인 실패'); return; }
-    state.editor = {name:res.name, pin};
+    state.editor = {name:res.name, pin, isAdmin:!!res.isAdmin};
     store.set('cal_editor', state.editor);
     closeModal(); render(); toast(`${res.name}님, 이제 일정을 수정할 수 있어요`);
   }catch(e){ toast('연결 오류: '+e.message); }
@@ -396,6 +423,81 @@ async function doLogin(){
 function logout(expired){
   state.editor = null; store.del('cal_editor'); render();
   toast(expired ? 'PIN이 바뀌어서 로그아웃됐어요' : '로그아웃했어요');
+}
+
+async function verifyLogin(){
+  if(!state.editor) return;
+  try{
+    const res = await apiPost({action:'login', pin:state.editor.pin});
+    if(res.ok){ state.editor = {...state.editor, name:res.name, isAdmin:!!res.isAdmin}; store.set('cal_editor', state.editor); render(); }
+    else if(res.code==='AUTH') logout(true);
+  }catch(e){}
+}
+
+async function openSettings(){
+  let html = `<h3>설정</h3>
+    <div style="font-weight:600;margin-bottom:8px">내 PIN 변경</div>
+    <div class="field"><label>새 PIN (숫자 4~12자리)</label><input id="sPin1" type="password" inputmode="numeric" autocomplete="new-password"></div>
+    <div class="field"><label>새 PIN 확인</label><input id="sPin2" type="password" inputmode="numeric" autocomplete="new-password"></div>
+    <div class="actions" style="margin-top:4px"><button class="btn primary" id="sChange">PIN 변경</button></div>`;
+  if(state.editor.isAdmin){
+    html += `<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+      <div style="font-weight:600;margin-bottom:8px">팀장 관리</div>
+      <div id="edList"><div class="empty">불러오는 중…</div></div>
+      <div style="font-size:13px;font-weight:600;margin:14px 0 6px">팀장 추가</div>
+      <div class="row2">
+        <div class="field"><label>이름</label><input id="nName" type="text" placeholder="예) 홍길동"></div>
+        <div class="field"><label>PIN</label><input id="nPin" type="text" inputmode="numeric" placeholder="숫자 4~12자리"></div>
+      </div>
+      <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input id="nAdmin" type="checkbox"> 관리자 권한 (팀장 추가·삭제 가능)</label>
+      <div class="actions" style="margin-top:8px"><button class="btn primary" id="nAdd">추가</button></div>`;
+  }
+  html += `<div class="actions"><button class="btn" data-close>닫기</button></div>`;
+  openModal(html);
+  $('#sChange').onclick = async () => {
+    const a=$('#sPin1').value.trim(), b=$('#sPin2').value.trim();
+    if(!/^\d{4,12}$/.test(a)){ toast('PIN은 숫자 4~12자리로 정해 주세요'); return; }
+    if(a!==b){ toast('새 PIN이 서로 달라요'); return; }
+    const res = await editorPost('changePin', {newPin:a});
+    if(res){ state.editor.pin=a; store.set('cal_editor', state.editor); $('#sPin1').value=''; $('#sPin2').value=''; toast('PIN을 바꿨어요. 다음부터 새 PIN으로 로그인하세요'); }
+  };
+  if(state.editor.isAdmin){
+    $('#nAdd').onclick = async () => {
+      const name=$('#nName').value.trim(), pin=$('#nPin').value.trim();
+      if(!name){ toast('이름을 입력해 주세요'); return; }
+      const res = await editorPost('saveEditor', {editor:{name, newPin:pin, role:$('#nAdmin').checked?'admin':''}});
+      if(res){ toast(`${name}님을 추가했어요`); $('#nName').value=''; $('#nPin').value=''; $('#nAdmin').checked=false; loadEditors(); }
+    };
+    loadEditors();
+  }
+}
+
+async function loadEditors(){
+  const res = await editorPost('listEditors', {});
+  const box = $('#edList'); if(!box || !res) return;
+  box.innerHTML = res.editors.map(e => `<div class="cat-row" data-name="${esc(e.name)}" data-role="${esc(e.role)}">
+      <span style="flex:1;font-size:14px">${esc(e.name)} ${e.role==='admin'?'<span class="badge">관리자</span>':''} ${e.name===state.editor.name?'<small style="color:var(--sub)">(나)</small>':''}</span>
+      <button class="btn small" data-ed="pin">PIN 재설정</button>
+      <button class="btn small" data-ed="role">${e.role==='admin'?'관리자 해제':'관리자 지정'}</button>
+      ${e.name===state.editor.name?'':'<button class="btn small danger" data-ed="del">삭제</button>'}
+    </div>`).join('');
+  box.querySelectorAll('button[data-ed]').forEach(b => b.onclick = async () => {
+    const row=b.closest('.cat-row'), name=row.dataset.name, role=row.dataset.role, act=b.dataset.ed;
+    let res;
+    if(act==='pin'){
+      const np = prompt(`${name}님의 새 PIN (숫자 4~12자리)`); if(np===null) return;
+      res = await editorPost('saveEditor', {editor:{origName:name, name, newPin:np.trim(), role}});
+      if(res){ toast(`${name}님 PIN을 바꿨어요`); if(name===state.editor.name){ state.editor.pin=np.trim(); store.set('cal_editor', state.editor); } }
+    } else if(act==='role'){
+      res = await editorPost('saveEditor', {editor:{origName:name, name, newPin:'', role: role==='admin'?'':'admin'}});
+      if(res){ toast('권한을 바꿨어요'); if(name===state.editor.name){ await verifyLogin(); openSettings(); return; } }
+    } else {
+      if(!confirm(`${name}님을 팀장에서 삭제할까요? 바로 수정 권한이 없어져요.`)) return;
+      res = await editorPost('deleteEditor', {name});
+      if(res) toast('삭제했어요');
+    }
+    if(res) loadEditors();
+  });
 }
 
 function openEventForm(ev){
@@ -475,6 +577,7 @@ document.addEventListener('click', e => {
   if(t.closest('[data-close]') || t.id==='overlay'){ closeModal(); return; }
   if(t.closest('#loginBtn')){ openLogin(); return; }
   if(t.closest('#logoutBtn')){ logout(); return; }
+  if(t.closest('#settingsBtn')){ openSettings(); return; }
   if(t.closest('#addBtn')){ openEventForm(null); return; }
   if(t.closest('#manageCats')){ openCatManager(); return; }
   const chip = t.closest('.chip[data-cat]');
@@ -504,7 +607,7 @@ document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); }
 document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible' && !$('#overlay').classList.contains('show')) refresh(true); });
 setInterval(() => { if(document.visibilityState==='visible' && !$('#overlay').classList.contains('show')) refresh(true); }, 3*60*1000);
 
-refresh(false);
+refresh(false).then(verifyLogin);
 </script>
 </body>
 </html>
