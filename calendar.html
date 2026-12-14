@@ -148,7 +148,8 @@ main.list .panel{display:none}
   main{grid-template-columns:1fr}
   .panel{position:static}
   .cell{min-height:70px;padding:2px}
-  .bar{font-size:10px;padding:1px 3px;border-radius:3px}
+  .bar{font-size:10px;line-height:1.25;padding:2px 3px;border-radius:3px;white-space:normal;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .bar .bt{display:none}
   .brand{width:100%}
   .hright{margin-left:auto}
   .recs td.memo{max-width:140px}
@@ -471,7 +472,7 @@ function renderChips(){
 }
 function barHtml(e){
   const c=catById(e.categoryId), label=(e.time?e.time+' ':'')+e.title;
-  return `<div class="bar" style="background:${esc(c.color)};color:${textOn(c.color)}" title="${esc(c.name+' · '+label)}">${esc(label)}</div>`;
+  return `<div class="bar" style="background:${esc(c.color)};color:${textOn(c.color)}" title="${esc(c.name+' · '+label)}">${e.time?`<span class="bt">${esc(e.time)} </span>`:''}${esc(e.title)}</div>`;
 }
 function renderMonth(){
   const y=state.year, m=state.month, first=new Date(y,m,1), days=new Date(y,m+1,0).getDate();
