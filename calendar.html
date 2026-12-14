@@ -241,7 +241,7 @@ function loading(on){ loadingCount += on?1:-1; $('#loading').classList.toggle('o
 /* ===== 상태 ===== */
 const now0 = new Date();
 const state = {
-  tab: store.get('cal_tab','cal'),
+  tab: 'att', // 앱을 열면 항상 출퇴근 화면부터
   cats: [], events: [],
   year: now0.getFullYear(), month: now0.getMonth(),
   selected: todayStr(), view: 'month',
@@ -255,7 +255,7 @@ const att = {
   formDate: todayStr(), draft: null,
   allY: now0.getFullYear(), allM: now0.getMonth(),
   allRecords: [], users: [], filter: '', allLoaded: false,
-  lastToday: todayStr()
+  lastToday: todayStr(), dirty: false, busy: false
 };
 const loggedIn = () => !!state.editor;
 const canEdit = () => !!state.editor && state.editor.role !== 'staff';
@@ -346,7 +346,15 @@ const demo = {
         if(n) return {ok:false,error:`이 카테고리를 쓰는 일정이 ${n}개 있어서 삭제할 수 없어요`};
         d.cats=d.cats.filter(c=>c.id!==p.id); return done({ok:true});
       }
-      case 'myAttendance': return {ok:true, records:d.att.filter(r=>r.name===me.name && (!p.from||r.date>=p.from) && (!p.to||r.date<=p.to)).map(r=>({...r}))};
+      case 'punch': {
+        if(!['in','out'].includes(p.type)) return {ok:false,error:'잘못된 요청'};
+        const date=todayStr(), time=nowHM(); let r=d.att.find(a=>a.name===me.name && a.date===date);
+        if(r && r[p.type]) return {ok:true, already:true, record:{...r}};
+        if(!r){ r={id:uid('a_'),date,name:me.name,in:'',out:'',lunchMin:'60',overtime:'',overtimeMin:'0',memo:''}; d.att.push(r); }
+        r[p.type]=time; r.workMin=String(calcWork(r.in,r.out,+r.lunchMin||0)); r.updatedBy=me.name; r.updatedAt=nowStamp();
+        return done({ok:true, record:{...r}});
+      }
+      case 'myAttendance': return {ok:true, name:me.name, role:me.role, records:d.att.filter(r=>r.name===me.name && (!p.from||r.date>=p.from) && (!p.to||r.date<=p.to)).map(r=>({...r}))};
       case 'allAttendance': return {ok:true, records:d.att.filter(r=>(!p.from||r.date>=p.from) && (!p.to||r.date<=p.to)).map(r=>({...r}))};
       case 'saveAttendance': {
         const r=p.record||{}, name=admin && r.name ? String(r.name).trim() : me.name;
@@ -425,7 +433,7 @@ function render(){
   if(state.tab==='cal') renderCal(); else renderAtt();
 }
 function setTab(t){
-  state.tab=t; store.set('cal_tab',t); render();
+  state.tab=t; render();
   if(t==='att') loadAtt();
   if(t==='cal') refresh(true);
 }
@@ -515,11 +523,33 @@ async function loadAtt(){
   if(att.sub==='all' && isAdmin()) return loadAllAtt();
   return loadMyAtt();
 }
+const cacheKey = () => 'cal_att_' + (state.editor ? state.editor.name : '');
+function saveCache(){ if(state.editor) store.set(cacheKey(), {y:att.myY, m:att.myM, records:att.myRecords}); }
+function loadCache(){
+  const c = state.editor && store.get(cacheKey(), null);
+  if(!c) return false;
+  const t=new Date();
+  if(c.y!==t.getFullYear() || c.m!==t.getMonth()){ // 달이 바뀌었으면 최근 7일치만 살려둠
+    const w=addDays(todayStr(),-(EDIT_DAYS-1)); c.records=(c.records||[]).filter(r=>r.date>=w);
+  }
+  att.myRecords=c.records||[]; att.myLoaded=true; loadDraft(); return true;
+}
+function mergeRecord(rec){
+  const i=att.myRecords.findIndex(r=>r.date===rec.date);
+  if(i>=0) att.myRecords[i]=rec; else att.myRecords.push(rec);
+  saveCache();
+}
 async function loadMyAtt(){
   const ms=ymd(new Date(att.myY,att.myM,1)), me=ymd(new Date(att.myY,att.myM+1,0));
   const t=todayStr(), w=addDays(t,-(EDIT_DAYS-1));
   const res=await editorPost('myAttendance',{from: ms<w?ms:w, to: me>t?me:t});
-  if(res){ att.myRecords=res.records||[]; att.myLoaded=true; loadDraft(); if(state.tab==='att') renderAtt(); }
+  if(!res) return;
+  if(res.name && state.editor && (res.role!==state.editor.role || res.name!==state.editor.name)){
+    state.editor={...state.editor, name:res.name, role:res.role}; store.set('cal_editor', state.editor); renderHeader();
+  }
+  att.myRecords=res.records||[]; att.myLoaded=true; saveCache();
+  if(att.dirty || att.busy) return;  // 입력 중이면 화면을 덮어쓰지 않음
+  loadDraft(); if(state.tab==='att') renderAtt();
 }
 async function loadAllAtt(){
   const from=ymd(new Date(att.allY,att.allM,1)), to=ymd(new Date(att.allY,att.allM+1,0));
@@ -539,8 +569,8 @@ function renderAtt(){
   }
   const subSeg = isAdmin() ? `<div class="seg" style="margin-bottom:12px;display:inline-flex"><button id="sMy" class="${att.sub==='my'?'on':''}">내 기록</button><button id="sAll" class="${att.sub==='all'?'on':''}">전체 관리</button></div>` : '';
   if(att.sub==='all' && isAdmin()){ v.innerHTML=`<div class="att wide">${subSeg}${allHtml()}</div>`; return; }
-  if(!att.myLoaded || !att.draft){ v.innerHTML=`<div class="att">${subSeg}<div class="card"><div class="empty">불러오는 중…</div></div></div>`; return; }
-  v.innerHTML=`<div class="att">${subSeg}${formHtml()}${myMonthHtml()}</div>`;
+  if(!att.draft) loadDraft(); // 기록을 아직 못 받아도 출근·퇴근 버튼은 바로 쓸 수 있게
+  v.innerHTML=`<div class="att">${subSeg}${formHtml()}${att.myLoaded?myMonthHtml():'<div class="card"><div class="empty">내 기록 불러오는 중…</div></div>'}</div>`;
   updateWorkSum();
 }
 
@@ -598,7 +628,25 @@ async function saveDraft(msg){
   const d=readForm();
   if(d.overtime && !(+d.overtimeMin)){ toast('연장 시간을 분 단위로 적어 주세요'); return; }
   const res=await editorPost('saveAttendance',{record:{date:att.formDate, in:d.in, out:d.out, lunchMin:d.lunchMin, overtime:d.overtime, overtimeMin:d.overtimeMin, memo:d.memo}});
-  if(res){ toast(msg||'저장했어요'); await loadMyAtt(); }
+  if(res){ toast(msg||'저장했어요'); att.dirty=false; mergeRecord(res.record); loadDraft(); renderAtt(); }
+}
+
+async function doPunch(type){
+  if(att.busy) return;
+  att.busy=true;
+  const label = type==='in' ? '출근' : '퇴근';
+  // 누르자마자 화면에 먼저 표시 (서버 응답은 뒤에서 확인)
+  if(!att.draft) att.draft=blankDraft(todayStr());
+  const prev = att.draft[type];
+  att.draft[type]=nowHM(); renderAtt();
+  const btn=document.querySelector(type==='in'?'.bigbtn.in':'.bigbtn.outb'); if(btn) btn.querySelector('small').textContent='저장 중…';
+  const res = await editorPost('punch',{type});
+  att.busy=false;
+  if(!res){ att.draft[type]=prev; renderAtt(); return; }
+  mergeRecord(res.record);
+  if(!att.dirty) loadDraft(); else att.draft[type]=res.record[type];
+  renderAtt();
+  toast(res.already ? `이미 ${label} ${res.record[type]}로 기록돼 있어요` : (type==='in' ? `출근 ${res.record.in} 기록했어요` : `퇴근 ${res.record.out} 기록했어요. 수고하셨어요!`));
 }
 
 function sumRecords(list){
@@ -721,12 +769,12 @@ async function doLogin(){
     if(!res.ok){ toast(res.error||'로그인 실패'); return; }
     state.editor={name:res.name, pin, role:res.role||'leader'};
     store.set('cal_editor', state.editor);
-    resetAtt(); closeModal(); render(); toast(`${res.name}님, 반가워요`);
+    resetAtt(); loadCache(); closeModal(); render(); toast(`${res.name}님, 반가워요`);
     if(state.tab==='att') loadAtt();
   }catch(e){ toast('연결 오류: '+e.message); }
   finally{ loading(false); }
 }
-function resetAtt(){ att.sub='my'; att.myRecords=[]; att.myLoaded=false; att.draft=null; att.formDate=todayStr(); att.allRecords=[]; att.allLoaded=false; att.filter=''; }
+function resetAtt(){ att.dirty=false; att.busy=false; att.sub='my'; att.myRecords=[]; att.myLoaded=false; att.draft=null; att.formDate=todayStr(); att.allRecords=[]; att.allLoaded=false; att.filter=''; }
 function logout(expired){
   state.editor=null; store.del('cal_editor'); resetAtt(); render();
   toast(expired ? 'PIN이 바뀌어서 로그아웃됐어요. 다시 로그인해 주세요' : '로그아웃했어요');
@@ -882,24 +930,24 @@ document.addEventListener('click', async e=>{
   // 출퇴근 — 내 기록
   if(t.closest('#sMy')){ att.sub='my'; renderAtt(); loadMyAtt(); return; }
   if(t.closest('#sAll')){ att.sub='all'; renderAtt(); loadAllAtt(); return; }
-  if(t.closest('#punchIn')){ readForm(); att.draft.in=nowHM(); $('#aIn').value=att.draft.in; await saveDraft(`출근 ${att.draft.in} 기록했어요`); return; }
-  if(t.closest('#punchOut')){ readForm(); att.draft.out=nowHM(); $('#aOut').value=att.draft.out; await saveDraft(`퇴근 ${att.draft.out} 기록했어요. 수고하셨어요!`); return; }
+  if(t.closest('#punchIn')){ await doPunch('in'); return; }
+  if(t.closest('#punchOut')){ await doPunch('out'); return; }
   if(t.closest('#aSave')){ await saveDraft(); return; }
   if(t.closest('#aDelete')){
     if(!confirm(`${fmtDateKo(att.formDate)} 기록을 삭제할까요?`)) return;
-    const res=await editorPost('deleteAttendance',{id:att.draft.id}); if(res){ toast('삭제했어요'); await loadMyAtt(); } return;
+    const res=await editorPost('deleteAttendance',{id:att.draft.id}); if(res){ toast('삭제했어요'); att.myRecords=att.myRecords.filter(r=>r.id!==att.draft.id); saveCache(); att.dirty=false; loadDraft(); renderAtt(); } return;
   }
-  if(t.closest('#dPrev')){ att.formDate=addDays(att.formDate,-1); loadDraft(); renderAtt(); return; }
-  if(t.closest('#dNext')){ att.formDate=addDays(att.formDate,1); loadDraft(); renderAtt(); return; }
+  if(t.closest('#dPrev')){ att.dirty=false; att.formDate=addDays(att.formDate,-1); loadDraft(); renderAtt(); return; }
+  if(t.closest('#dNext')){ att.dirty=false; att.formDate=addDays(att.formDate,1); loadDraft(); renderAtt(); return; }
   const pill=t.closest('[data-lunch]');
-  if(pill){ readForm(); att.draft.lunchMin=pill.dataset.lunch; $('#aLunch').value=''; document.querySelectorAll('[data-lunch]').forEach(p=>p.classList.toggle('on',p===pill)); updateWorkSum(); return; }
+  if(pill){ att.dirty=true; readForm(); att.draft.lunchMin=pill.dataset.lunch; $('#aLunch').value=''; document.querySelectorAll('[data-lunch]').forEach(p=>p.classList.toggle('on',p===pill)); updateWorkSum(); return; }
   if(t.closest('#mPrev')){ att.myM--; if(att.myM<0){att.myM=11; att.myY--;} loadMyAtt(); return; }
   if(t.closest('#mNext')){ att.myM++; if(att.myM>11){att.myM=0; att.myY++;} loadMyAtt(); return; }
   const myRow=t.closest('[data-mydate]');
   if(myRow){
     const d=myRow.dataset.mydate;
     if(!withinEditDays(d)){ toast(isAdmin()?'지난 기록은 「전체 관리」에서 고칠 수 있어요':'지난 기록은 관리자에게 수정을 요청해 주세요'); return; }
-    att.formDate=d; loadDraft(); renderAtt(); window.scrollTo({top:0,behavior:'smooth'}); return;
+    att.dirty=false; att.formDate=d; loadDraft(); renderAtt(); window.scrollTo({top:0,behavior:'smooth'}); return;
   }
   // 출퇴근 — 전체 관리
   if(t.closest('#aPrevM')){ att.allM--; if(att.allM<0){att.allM=11; att.allY--;} loadAllAtt(); return; }
@@ -913,9 +961,10 @@ document.addEventListener('click', async e=>{
 });
 document.addEventListener('change', e=>{
   if(e.target.id==='aFilter'){ att.filter=e.target.value; renderAtt(); }
-  if(e.target.id==='aOt'){ $('#otWrap').style.display=e.target.checked?'':'none'; updateWorkSum(); }
+  if(e.target.id==='aOt'){ att.dirty=true; $('#otWrap').style.display=e.target.checked?'':'none'; updateWorkSum(); }
 });
 document.addEventListener('input', e=>{
+  if(['aIn','aOut','aOtMin','aMemo','aLunch'].includes(e.target.id)) att.dirty=true;
   if(['aIn','aOut','aOtMin'].includes(e.target.id)) updateWorkSum();
   if(e.target.id==='aLunch'){ document.querySelectorAll('[data-lunch]').forEach(p=>p.classList.remove('on')); if(e.target.value==='') { att.draft.lunchMin='0'; } updateWorkSum(); }
 });
@@ -932,12 +981,20 @@ const modalOpen=()=>$('#overlay').classList.contains('show');
 document.addEventListener('visibilitychange', ()=>{
   if(document.visibilityState!=='visible' || modalOpen()) return;
   if(state.tab==='cal') refresh(true);
-  else if(att.lastToday!==todayStr()){ att.lastToday=todayStr(); att.formDate=todayStr(); loadAtt(); } // 자정이 지났으면 오늘로
+  else {
+    if(att.lastToday!==todayStr()){ att.lastToday=todayStr(); att.formDate=todayStr(); att.dirty=false; loadDraft(); renderAtt(); } // 자정이 지났으면 오늘로
+    if(loggedIn() && !att.dirty && !att.busy) loadAtt(); // 다시 열면 최신 기록으로
+  }
 });
 setInterval(()=>{ if(document.visibilityState==='visible' && !modalOpen() && state.tab==='cal') refresh(true); }, 3*60*1000);
 
+// 시작: 저장해 둔 내 기록으로 화면을 즉시 띄우고, 서버 확인은 뒤에서
+if(state.editor) loadCache();
 render();
-refresh(false).then(verifyLogin);
+(async()=>{
+  if(state.editor) await loadMyAtt();   // 로그인 확인 + 최신 기록 (한 번에)
+  refresh(true);                         // 달력은 뒤에서 미리 받아두기
+})();
 </script>
 </body>
 </html>
