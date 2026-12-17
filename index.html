@@ -3327,6 +3327,7 @@ function forceRefreshApp() {
             <option value="서구">서구</option>
             <option value="유성구">유성구</option>
             <option value="대덕구">대덕구</option>
+            <option value="세종">세종</option>
           </select>
           <input id="quickfee-new-dong" placeholder="동 이름 (예: 갈마동)" style="flex:1;min-width:120px;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;">
           <input id="quickfee-new-fee" type="number" placeholder="요금" style="width:100px;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;">
@@ -4233,6 +4234,9 @@ function loadTteokPriceSettings() {
         Object.keys(QUICK_FEE_TABLE).forEach(function(k){ delete QUICK_FEE_TABLE[k]; });
         Object.assign(QUICK_FEE_TABLE, d.quickFeeTable);
         localStorage.setItem('quickFeeTable', JSON.stringify(QUICK_FEE_TABLE));
+        if (ensureSejongQuickFee() && gasUrl) {
+          gasPost({ action: 'saveTteokSettings', data: { quickFeeTable: QUICK_FEE_TABLE } }).catch(function(){});
+        }
       } catch(e){} }
       if (d.quickSentIds && Array.isArray(d.quickSentIds) && typeof quickSentIds !== 'undefined') { try {
         // A·B 공유: 서버의 발송완료 목록을 로컬과 합침
@@ -8821,6 +8825,18 @@ const QUICK_FEE_TABLE = {
   '대덕구_읍내동':10000,'대덕구_이현동':25000,'대덕구_장동':14000,'대덕구_중리동':9000,'대덕구_평촌동':15000,
 };
 
+// 세종 퀵비 (퀵서비스 세종 요금표 '차' 금액 기준, 2026-12-17 추가)
+// 물량·거리 추가 비용은 별도라 접수 때 필요하면 직접 수정
+const SEJONG_QUICK_FEE_DEFAULT = {'세종_고운동':45000,'세종_나성동':40000,'세종_다정동':45000,'세종_대평동':35000,'세종_도담동':40000,'세종_반곡동':40000,'세종_보람동':35000,'세종_새롬동':40000,'세종_소담동':40000,'세종_아름동':45000,'세종_어진동':40000,'세종_종촌동':45000,'세종_집현동':45000,'세종_한솔동':45000,'세종_해밀동':45000,'세종_금남면':35000,'세종_부강면':45000,'세종_소정면':75000,'세종_연기면':55000,'세종_연동면':50000,'세종_연서면':55000,'세종_장군면':45000,'세종_정동면':60000,'세종_전의면':85000,'세종_조치원읍':55000};
+// 저장된 요금표(기기/서버)에 세종이 하나도 없으면 기본값을 넣어줌 → 서버에서 표를 통째로 덮어써도 세종이 사라지지 않게
+function ensureSejongQuickFee() {
+  const hasSejong = Object.keys(QUICK_FEE_TABLE).some(function(k){ return k.indexOf('세종_') === 0; });
+  if (hasSejong) return false;
+  Object.assign(QUICK_FEE_TABLE, SEJONG_QUICK_FEE_DEFAULT);
+  localStorage.setItem('quickFeeTable', JSON.stringify(QUICK_FEE_TABLE));
+  return true;
+}
+
 function loadQuickFeeTable() {
   const saved = localStorage.getItem('quickFeeTable');
   if (saved) {
@@ -8829,6 +8845,7 @@ function loadQuickFeeTable() {
       Object.assign(QUICK_FEE_TABLE, parsed);
     } catch(e) {}
   }
+  ensureSejongQuickFee();
 }
 
 function saveQuickFeeSettings() {
@@ -8848,7 +8865,7 @@ function renderQuickFeeList() {
   const list = document.getElementById('quickfee-list');
   if (!list) return;
   const kw = (document.getElementById('quickfee-search') || {}).value.trim() || '';
-  const guOrder = ['동구','중구','서구','유성구','대덕구'];
+  const guOrder = ['동구','중구','서구','유성구','대덕구','세종'];
   const grouped = {};
   Object.entries(QUICK_FEE_TABLE).forEach(([key, fee]) => {
     const [gu, dong] = key.split('_');
@@ -8860,8 +8877,8 @@ function renderQuickFeeList() {
     list.innerHTML = '<div style="text-align:center;padding:20px;color:#aaa;font-size:13px;">검색 결과가 없어요.</div>';
     return;
   }
-  const guColors = {'동구':'#e8f4fd','중구':'#fff3e0','서구':'#f3e8ff','유성구':'#e8f5e9','대덕구':'#fce4ec'};
-  const guBorder = {'동구':'#2196F3','중구':'#FF9800','서구':'#9C27B0','유성구':'#4CAF50','대덕구':'#E91E63'};
+  const guColors = {'동구':'#e8f4fd','중구':'#fff3e0','서구':'#f3e8ff','유성구':'#e8f5e9','대덕구':'#fce4ec','세종':'#f0fdfa'};
+  const guBorder = {'동구':'#2196F3','중구':'#FF9800','서구':'#9C27B0','유성구':'#4CAF50','대덕구':'#E91E63','세종':'#0D9488'};
   list.innerHTML = guOrder.filter(gu => grouped[gu]).map(gu => {
     const items = grouped[gu].sort((a,b) => a.dong.localeCompare(b.dong, 'ko'));
     return `<div style="margin-bottom:12px;">
@@ -9017,7 +9034,10 @@ function openAddrSearch(addrFieldId, detailFieldId) {
           }
           targetEl.value = addr;
           // 동 정보 저장 (bname: 법정동명)
-          const dong = data.bname || data.bname1 || '';
+          let dong = data.bname || data.bname1 || '';
+          // 세종: 읍·면 주소는 bname이 'OO리'라서 읍·면 이름(bname1)으로 퀵비를 찾음
+          const isSejong = /세종특별자치시/.test((data.address || '') + (data.sido || ''));
+          if (isSejong && /(읍|면)$/.test(data.bname1 || '')) dong = data.bname1;
           if (dong) {
             const dongKey = _addrTargetField + '_dong';
             window._addrDongMap = window._addrDongMap || {};
@@ -9035,7 +9055,7 @@ function openAddrSearch(addrFieldId, detailFieldId) {
           }
           // 퀵비 자동입력
           if (dong) {
-            const gu = (data.address || '').match(/(동구|중구|서구|유성구|대덕구)/)?.[1] || '';
+            const gu = isSejong ? '세종' : ((data.address || '').match(/(동구|중구|서구|유성구|대덕구)/)?.[1] || '');
             if (_addrTargetField === 'g_addr1') {
               applyQuickFee(dong, 'g_deliveryFee', updateGTotal, gu, 'g_deliveryDate', 'g_deliveryTime');
             } else if (_addrTargetField === 'deliveryAddr1') {
