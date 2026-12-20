@@ -157,6 +157,28 @@ function forceRefreshApp() {
     padding: 16px 16px;
   }
 
+
+  /* ===== 주문 접수: 넓은 화면(PC)에서 오른쪽 주문 요약 고정 (2026-12-20) =====
+     입력 칸은 그대로 두고, 오른쪽에 '요약 상자'만 따로 붙임. 폰·좁은 화면에서는 안 보임 */
+  #orderSummaryAside { display: none; }
+  @media (min-width: 1200px) {
+    #panel-order.active { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+    #orderSummaryAside { display: block; position: sticky; top: 90px; }
+  }
+  .os-card { background: var(--warm-white); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); padding: 18px 18px 16px; }
+  .os-title { font-family: 'Noto Serif KR', serif; font-size: 16px; font-weight: 700; color: var(--brown-deep); padding-bottom: 10px; margin-bottom: 10px; border-bottom: 2px solid var(--brown-pale); }
+  .os-sec { font-size: 12px; color: #888; margin: 10px 0 4px; font-weight: 700; }
+  .os-line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #333; padding: 2px 0; }
+  .os-line span:last-child { text-align: right; white-space: nowrap; }
+  .os-items { max-height: 34vh; overflow-y: auto; }
+  .os-item { font-size: 13px; padding: 4px 0; border-bottom: 1px dashed #eee; display: flex; justify-content: space-between; gap: 8px; }
+  .os-item:last-child { border-bottom: none; }
+  .os-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 8px; padding-top: 10px; border-top: 2px solid var(--brown-pale); }
+  .os-total b { font-size: 24px; color: var(--accent-red); }
+  .os-warn { margin-top: 10px; font-size: 12px; color: #C0392B; background: #fff5f5; border-radius: 8px; padding: 6px 8px; line-height: 1.6; }
+  .os-empty { font-size: 12px; color: #aaa; padding: 4px 0; }
+  #orderSummaryAside .btn-submit { margin-top: 12px; padding: 14px; font-size: 16px; }
+
   /* PANEL */
   .panel {
     display: none;
@@ -1154,7 +1176,7 @@ function forceRefreshApp() {
             <label style="font-size:13px;font-weight:700;color:var(--brown-mid);display:block;margin-bottom:6px;">결제 상태</label>
             <select id="g_payStatus" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;">
               <option value="결제완료">결제완료</option>
-              <option value="입금대기">입금대기</option>
+              <option value="입금대기" selected>입금대기</option>
               <option value="부분결제">부분결제</option>
             </select>
           </div>
@@ -1593,7 +1615,7 @@ function forceRefreshApp() {
           <label>결제 상태</label>
           <select id="payStatus">
             <option value="결제완료">✅ 결제완료</option>
-            <option value="입금대기">⏳ 입금대기</option>
+            <option value="입금대기" selected>⏳ 입금대기</option>
             <option value="부분결제">🔸 부분결제</option>
           </select>
         </div>
@@ -1608,6 +1630,14 @@ function forceRefreshApp() {
 
       <button class="btn-submit" onclick="submitOrder()">✅ 주문 접수 완료</button>
     </div>
+    <!-- 오른쪽 주문 요약 (PC 넓은 화면에서만 보임, 내용은 왼쪽 입력을 그대로 보여주기만 함) -->
+    <aside id="orderSummaryAside">
+      <div class="os-card">
+        <div class="os-title">🧾 주문 요약</div>
+        <div id="osBody"></div>
+        <button class="btn-submit" onclick="submitOrder()">✅ 주문 접수 완료</button>
+      </div>
+    </aside>
   </div>
 
   <!-- ==================== 장례식장 접수 패널 ==================== -->
@@ -11496,7 +11526,7 @@ function resetGuideForm() {
   document.getElementById('g_memo').value = '';
   document.getElementById('g_labelText').value = '';
   document.getElementById('g_payMethod').value = '';
-  document.getElementById('g_payStatus').value = '결제완료';
+  document.getElementById('g_payStatus').value = '입금대기'; // 기본 입금대기 (2026-12-20)
   document.getElementById('g_staffName').value = '';
   document.getElementById('g_sameAsSender').checked = false;
   document.querySelector('input[name="g_deliveryMethod"][value="배송"]').checked = true;
@@ -12631,6 +12661,101 @@ function calcTotal() {
   document.getElementById('priceTotal').textContent = total.toLocaleString('ko-KR') + ' 원';
 }
 
+
+// ============ 주문 접수: 오른쪽 주문 요약 (2026-12-20) ============
+// 왼쪽 입력 칸의 값을 읽어서 보여주기만 함 (저장·계산 로직은 건드리지 않음)
+function updateOrderSummary() {
+  const body = document.getElementById('osBody');
+  const aside = document.getElementById('orderSummaryAside');
+  if (!body || !aside || aside.offsetParent === null) return; // 안 보이면 계산 안 함
+  const esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  const val = function(id){ const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+  const num = function(id){ return parseInt(val(id)) || 0; };
+  const isMulti = (typeof currentOrderType !== 'undefined' && currentOrderType === 'multi');
+  let h = '';
+
+  // 고객
+  const sName = val('senderName'), sPhone = val('senderPhone'), rName = val('receiverName');
+  h += '<div class="os-sec">고객</div>';
+  if (sName || sPhone) h += '<div class="os-line"><span>보내는 분</span><span>' + esc(sName || '-') + (sPhone ? ' · ' + esc(sPhone) : '') + '</span></div>';
+  if (!isMulti && rName && rName !== sName) h += '<div class="os-line"><span>받는 분</span><span>' + esc(rName) + '</span></div>';
+  if (isMulti) h += '<div class="os-line"><span>받는 분</span><span>' + ((typeof multiReceivers !== 'undefined' ? multiReceivers.length : 0)) + '명 (묶음)</span></div>';
+  if (!sName && !sPhone) h += '<div class="os-empty">아직 입력 전</div>';
+
+  // 떡
+  const items = (typeof tteokItems !== 'undefined' ? tteokItems : []);
+  h += '<div class="os-sec">떡 (' + items.length + ')</div><div class="os-items">';
+  if (items.length === 0) h += '<div class="os-empty">담은 떡이 없어요</div>';
+  items.forEach(function(it) {
+    h += '<div class="os-item"><span>' + esc(it.displayName || it.name) + (it.qty ? ' <b>' + esc(it.qty) + '</b>' : '') + '</span>' +
+         (it.price ? '<span>' + Number(it.price).toLocaleString() + '원</span>' : '<span></span>') + '</div>';
+  });
+  h += '</div>';
+
+  // 배송
+  const m = document.querySelector('input[name="deliveryMethod"]:checked');
+  const method = m ? m.value : '';
+  const date = val('deliveryDate');
+  const time = val('deliveryTimeCustom');
+  h += '<div class="os-sec">배송</div>';
+  h += '<div class="os-line"><span>' + esc(method || '-') + '</span><span>' + esc(date || '날짜 미선택') + (time ? ' ' + esc(time) : '') + '</span></div>';
+  if (!isMulti && method !== '픽업') {
+    const addr = [val('deliveryAddr1'), val('deliveryAddr2')].filter(Boolean).join(' ');
+    if (addr) h += '<div class="os-line" style="color:#666;font-size:12px;"><span style="text-align:left;white-space:normal;">' + esc(addr) + '</span></div>';
+  }
+
+  // 금액
+  if (!isMulti) {
+    const p = num('priceProduct'), d = num('priceDelivery'), dis = num('priceDiscount');
+    h += '<div class="os-sec">금액</div>';
+    h += '<div class="os-line"><span>상품 금액</span><span>' + p.toLocaleString() + '원</span></div>';
+    h += '<div class="os-line"><span>배송비</span><span>' + d.toLocaleString() + '원</span></div>';
+    if (dis) h += '<div class="os-line" style="color:#2E7D32;"><span>할인</span><span>-' + dis.toLocaleString() + '원</span></div>';
+    h += '<div class="os-total"><span style="font-size:13px;font-weight:700;">총 결제금액</span><b>' + (p + d - dis).toLocaleString() + '원</b></div>';
+  } else {
+    h += '<div class="os-sec">금액</div><div class="os-empty">묶음 주문 금액은 왼쪽에서 확인해주세요</div>';
+  }
+
+  // 결제
+  const pay = val('payMethod');
+  const ps = document.getElementById('payStatus');
+  h += '<div class="os-sec">결제</div>';
+  h += '<div class="os-line"><span>' + esc(pay || '결제방법 미선택') + '</span><span>' + esc(ps && ps.value ? ps.options[ps.selectedIndex].text : '') + '</span></div>';
+
+  // 빠진 것 안내
+  const miss = [];
+  if (items.length === 0 && !isMulti) miss.push('떡 종류');
+  if (!date) miss.push('배송 일자');
+  if (!pay) miss.push('결제 방법');
+  if (!isMulti && method !== '픽업' && !val('deliveryAddr1')) miss.push('배송 주소');
+  if (miss.length) h += '<div class="os-warn">⚠️ 아직 안 넣은 것: ' + miss.join(', ') + '</div>';
+
+  body.innerHTML = h;
+}
+
+(function initOrderSummary() {
+  function setTop() {
+    const hd = document.querySelector('header');
+    const aside = document.getElementById('orderSummaryAside');
+    if (hd && aside) aside.style.top = (hd.offsetHeight + 12) + 'px';
+  }
+  function start() {
+    setTop();
+    const panel = document.getElementById('panel-order');
+    if (panel) {
+      // 왼쪽에서 뭘 입력하거나 누르면 바로 요약 갱신
+      ['input', 'change', 'click'].forEach(function(ev) {
+        panel.addEventListener(ev, function() { setTimeout(updateOrderSummary, 0); }, true);
+      });
+    }
+    // 프로그램이 값을 바꾸는 경우(퀵비 자동입력·이력 불러오기 등)도 따라가도록 가볍게 주기 갱신
+    setInterval(updateOrderSummary, 1500);
+    window.addEventListener('resize', function() { setTop(); updateOrderSummary(); });
+    updateOrderSummary();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+
 // ============ SUBMIT ============
 function submitOrder() {
   // 묶음 주문 분기
@@ -12763,7 +12888,7 @@ function resetForm() {
   const noteEl = document.getElementById('tteokNote');
   if (noteEl) noteEl.style.display = 'none';
   _timePickerReset('deliveryTimeCustom');
-  document.getElementById('payStatus').value = '결제완료';
+  document.getElementById('payStatus').value = '입금대기'; // 기본 입금대기 (실수로 결제완료 처리 방지, 2026-12-20)
   document.getElementById('payMethod').value = '';
   document.querySelectorAll('.pay-btn').forEach(b => b.classList.remove('selected'));
   selectedPay = '';
