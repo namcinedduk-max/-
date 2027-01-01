@@ -9087,6 +9087,7 @@ function openAddrSearch(addrFieldId, detailFieldId) {
   // 레이어가 DOM에 붙은 직후 바로 embed()를 호출하면 #addrWrap의
   // 레이아웃(가로/세로 크기)이 아직 계산되지 않아 주소 선택이 먹통이 되는
   // 경우가 있어, 다음 프레임으로 한 박자 늦춰서 embed 호출
+  const prefill = window._addrPrefill || null; window._addrPrefill = null; // 메모로 채우기에서 넘긴 주소
   requestAnimationFrame(() => {
     const wrapEl = document.getElementById('addrWrap');
     if (!wrapEl) return;
@@ -9116,7 +9117,7 @@ function openAddrSearch(addrFieldId, detailFieldId) {
           if (detailEl) {
             // 건물명(학교·아파트 등)이 있으면 상세주소 칸에 미리 채워줌 → 뒤에 동/호수만 이어서 입력
             const bname = (data.buildingName || '').trim();
-            detailEl.value = bname ? bname + ' ' : '';
+            detailEl.value = (bname ? bname + ' ' : '') + (prefill && prefill.rest ? prefill.rest : '');
             detailEl.focus();
             try { const n = detailEl.value.length; detailEl.setSelectionRange(n, n); } catch (e) {}
           }
@@ -9140,7 +9141,7 @@ function openAddrSearch(addrFieldId, detailFieldId) {
       },
       width: '100%',
       height: '100%',
-    }).embed(wrapEl);
+    }).embed(wrapEl, prefill ? { q: prefill.q } : undefined);
   });
 }
 
@@ -22749,7 +22750,7 @@ function showToast(msg, type='') {
     if (!dt) R.ask.push('배송 날짜를 못 찾았어요');
     if (!tm) R.ask.push('시간을 못 찾았어요'); else { if (tm.guess) R.ask.push('시간: ' + tm.v.replace('~', ' ~ ') + ' (오전 오후가 맞는지 봐주세요)'); if (tm.until) R.ask.push('시간에 "까지"라고 적혀 있어요. 확인해주세요'); }
     if (!fin.length) R.ask.push('떡을 못 읽었어요');
-    if (R.addr) R.ask.push('주소는 검색해서 넣어주세요: ' + R.addr); else if (R.method !== '픽업') R.ask.push('주소가 없어요');
+    if (R.addr) R.ask.push('주소: 아래 "주소 찾기"를 눌러 맞는 주소를 골라주세요'); else if (R.method !== '픽업') R.ask.push('주소가 없어요');
     return R;
   };
   function fire(e, t) { e.dispatchEvent(new Event(t, { bubbles: true })); }
@@ -22765,7 +22766,7 @@ function showToast(msg, type='') {
       // 같은 메모를 고쳐서 다시 채울 때는, 직원이 이미 찾은 주소와 배송비를 지우지 않음
       var fee = el('priceDelivery'), who = (R.sender ? R.sender.name + R.sender.phone : '') + '|' + R.addr, keep = null;
       if (who !== '|' && who === lastWho && el('deliveryAddr1').value && R.method !== '픽업') keep = { a: el('deliveryAddr1').value, b: el('deliveryAddr2').value, f: fee.dataset.baseFee !== undefined ? fee.dataset.baseFee : fee.value };
-      resetForm(); lastWho = who;
+      resetForm(); lastWho = who; curAddr = R.addr && R.method !== '픽업' && !keep ? splitAddr(R.addr) : null;
       var put = function (id, v, ev) { if (!v) return; el(id).value = v; if (ev) fire(el(id), ev); };
       if (R.sender) { put('senderName', R.sender.name); put('senderPhone', R.sender.phone, 'input'); }
       if (R.receiver) { put('receiverName', R.receiver.name); put('receiverPhone', R.receiver.phone, 'input'); }
@@ -22786,6 +22787,7 @@ function showToast(msg, type='') {
     if (!R.items.length && !R.sender && !R.receiver && !R.date) { log('못읽음', '메모: ' + qiMasked()); el('qiResult').innerHTML = '<div class="ts-bad">주문 내용을 찾지 못했어요. 떡 이름과 수량, 날짜를 적어주세요.</div>' + bad(); return; }
     log('채우기', '메모: ' + qiMasked() + ' || 확인: ' + R.ask.filter(function (x) { return !/^주소/.test(x); }).map(hideNo).join(' / '));
     el('qiResult').innerHTML = (R.ask.length ? '<div style="background:#fdf1d3;color:#3a2a05;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.6"><b>확인해주세요</b><br>' + R.ask.map(esc).join('<br>') + '</div>' : '') +
+      (curAddr ? '<button type="button" class="ts-btn" style="width:100%;margin-top:8px" onclick="qiAddr()">주소 찾기: ' + esc(curAddr.q) + '</button>' : '') +
       '<div class="ts-ok" style="margin-top:8px">읽은 내용으로 아래 접수폼을 채웠어요. 맞는지 보고 접수해주세요.</div>' + bad();
   };
   function hideNo(t) { return t.replace(/0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}/g, '[전화]'); }
@@ -22798,6 +22800,10 @@ function showToast(msg, type='') {
     if (R && R.addr) t = t.split(R.addr).join('[주소]');
     return t.replace(/\s*\n\s*/g, ' / ').slice(0, 500);
   };
+  // 메모의 주소를 검색창에 미리 넣어서 열어줌. 고르면 동/호수까지 이어서 채워짐
+  var curAddr = null;
+  function splitAddr(a) { var m = a.match(/^(.*?[가-힣\d](?:동|로|길|읍|면|리)\s*\d+(?:-\d+)?(?:번지)?)\s*(.*)$/); return m ? { q: m[1], rest: m[2].replace(/^[,\s]+/, '') } : { q: a, rest: '' }; }
+  window.qiAddr = function () { if (!curAddr) return; window._addrPrefill = curAddr; openAddrSearch('deliveryAddr1', 'deliveryAddr2'); };
   window.qiToggle = function () { var b = el('qiBox'), on = b.style.display === 'none'; b.style.display = on ? '' : 'none'; if (on) el('qiText').focus(); };
   var h = document.querySelector('#panel-order .form-card h2');
   h.insertAdjacentHTML('afterend', '<button type="button" class="ts-btn line" style="width:100%;margin-bottom:14px" onclick="qiToggle()">메모로 빠르게 채우기</button>' +
