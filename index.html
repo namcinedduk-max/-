@@ -968,6 +968,7 @@ function forceRefreshApp() {
       <div class="tab-group-items">
         <button class="tab-btn" onclick="switchTab('production')">생산계획</button>
         <button class="tab-btn" onclick="switchTab('delivery')">택배</button>
+        <button class="tab-btn" onclick="switchTab('tteokStock')">떡재고</button>
         <button class="tab-btn" onclick="switchTab('songpyeonStock')">🥮 송편재고</button>
       </div>
     </div>
@@ -2738,6 +2739,42 @@ function forceRefreshApp() {
       <div id="deliveryTabContent"></div>
     </div>
   </div>
+
+  <!-- ==================== 떡재고 패널 ==================== -->
+  <div class="panel" id="panel-tteokStock">
+    <div class="form-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+        <h2 style="margin:0;">떡재고</h2><span id="tsState" aria-live="polite" style="flex:1;font-size:13px"></span>
+        <button type="button" class="ts-small" onclick="tsRefresh()">새로고침</button>
+      </div>
+      <div id="tsNeed"></div>
+      <div id="tsCards"></div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        <select id="tsAddName" aria-label="추가할 떡" style="flex:1;min-width:150px;height:44px;border:1.5px solid var(--border);border-radius:10px;padding:0 10px;font-size:15px;background:#fff;"></select>
+        <button type="button" class="ts-small" style="height:44px;" onclick="tsAddItem()">떡 추가</button>
+      </div>
+      <h3 style="margin:24px 0 8px;font-size:16px;">최근 기록</h3>
+      <div id="tsLog"></div>
+      
+    </div>
+  </div>
+  <div id="tsModal" style="display:none;position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);align-items:flex-end;justify-content:center;">
+    <div id="tsModalBody" role="dialog" aria-modal="true" style="background:#fff;width:100%;max-width:440px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:20px 18px 24px;box-sizing:border-box;"></div>
+  </div>
+  <style>
+    .ts-small{border:1.5px solid var(--border);background:#fff;border-radius:10px;padding:0 14px;height:40px;font-size:14px;font-weight:600;cursor:pointer;color:#333}
+    .ts-card{border:1.5px solid var(--border);border-radius:14px;padding:16px;margin-bottom:12px;background:#fff}
+    .ts-num{font-size:32px;font-weight:800;line-height:1.2}
+    .ts-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+    .ts-btn{height:56px;border-radius:12px;font-size:17px;font-weight:700;cursor:pointer;border:2px solid #1b2a49;background:#1b2a49;color:#fff}
+    .ts-btn.line{background:#fff;color:#1b2a49}
+    .ts-btn:disabled{opacity:.4;cursor:default}
+    .ts-link{border:0;background:none;padding:10px 0;font-size:14px;color:#33527f;text-decoration:underline;cursor:pointer}
+    .ts-bad{background:#ab3420;color:#fff;border-radius:12px;padding:12px 14px;font-size:16px;line-height:1.5}
+    .ts-ok{background:#e4efe9;color:#1d3b2e;border-radius:12px;padding:12px 14px;font-size:15px}
+    .ts-in{width:100%;height:54px;box-sizing:border-box;border:1.5px solid #c3cad8;border-radius:10px;font-size:24px;font-weight:700;text-align:center}
+    .ts-row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #eee;font-size:15px}
+  </style>
 
   <!-- ==================== 송편재고 패널 (추석 시즌 전용) ==================== -->
   <div class="panel" id="panel-songpyeonStock">
@@ -22271,5 +22308,416 @@ function showToast(msg, type='') {
   </div>
 </div>
 
+<script>
+/* ============ 떡재고 (2027-01-01) ============
+   재고 = 마지막으로 센 수량 + 입고 - 소매 출고 - (센 날 다음날부터) 나간 주문
+   나간 주문은 장부의 배송일을 보고 자동으로 빠짐. 세트는 decomposeSetItem으로 풀어서 셈. */
+(function () {
+  var LEAD = 2; // 배송 며칠 전까지 만들어야 하는지
+  // ── 저장: 떡단가설정 시트의 tteokStock 칸에 다른 설정과 같이 저장 ──
+  // 기록마다 고유번호가 있어서, 두 기기가 동시에 눌러도 서로 지우지 않고 합쳐짐
+  var S = { items: [], log: [] };
+  function prune(s) { // 떡마다 마지막 두 번 센 것부터만 남김 (취소 표시는 30일 보관)
+    var c = {}, old = Date.now() - 30 * 86400000;
+    s.log.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+    s.log.forEach(function (l) { if (l.type === 'count' && !l.del) (c[l.name] = c[l.name] || []).push(l.id); });
+    s.log = s.log.filter(function (l) { if (l.del) return parseInt(l.id) > old; var k = c[l.name]; return !k || k.length < 2 || l.id >= k[k.length - 2]; });
+    return s;
+  }
+  function merge(a, b) {
+    var I = {}, L = {};
+    (a.items || []).concat(b.items || []).forEach(function (x) { if (!I[x.name] || (x.u || 0) > (I[x.name].u || 0)) I[x.name] = x; });
+    (a.log || []).concat(b.log || []).forEach(function (x) { if (!L[x.id] || x.del) L[x.id] = x; });
+    return prune({ items: Object.keys(I).map(function (k) { return I[k]; }).sort(function (x, y) { return (x.o || 0) - (y.o || 0); }), log: Object.keys(L).map(function (k) { return L[k]; }) });
+  }
+  function same(a, b) { var k = function (s) { return JSON.stringify([(s.items || []).map(function (x) { return [x.name, x.u, x.del ? 1 : 0]; }).sort(), (s.log || []).map(function (x) { return x.id + (x.del ? 'x' : ''); }).sort()]); }; return k(a) === k(b); }
+  try { S = merge(JSON.parse(localStorage.getItem('tteokStock') || '{}'), {}); } catch (e) {}
+  S = merge(S, { items: ['흰모찌', '쑥모찌', '호박모찌'].map(function (n, i) { return { name: n, pan: 48, o: i + 1, u: 1 }; }), log: [] });
+  var busy = false, again = false, state = 'ok';
+  function keepLocal() { try { localStorage.setItem('tteokStock', JSON.stringify(S)); } catch (e) {} }
+  function setState(x) { state = x; var e = document.getElementById('tsState'); if (e) { e.textContent = { ok: '', saving: '저장 중', fail: '아직 저장 안 됨. 자동으로 다시 저장해요' }[x]; e.style.color = x === 'fail' ? '#ab3420' : '#777'; } }
+  function sync() { // 시트 것과 합친 뒤, 시트에 없는 게 있으면 저장하고 다시 읽어 확인
+    if (!gasUrl) return Promise.resolve();
+    if (busy) { again = true; return Promise.resolve(); }
+    busy = true;
+    var read = function () { return gasGet({ action: 'getTteokSettings' }).then(function (d) { if (!d || !d.success) throw new Error('읽기 실패'); var v = (d.data || {}).tteokStock; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v || { items: [], log: [] }; }); };
+    return read().then(function (srv) {
+      var was = JSON.stringify(S); S = merge(S, srv); keepLocal(); if (JSON.stringify(S) !== was) tsRender();
+      if (same(S, srv)) { setState('ok'); return; }
+      setState('saving');
+      var sent = JSON.parse(JSON.stringify(S));
+      return gasPost({ action: 'saveTteokSettings', data: { tteokStock: sent } }).then(function (r) { if (r && r.success === false) throw new Error('저장 실패'); return read(); })
+        .then(function (now) { if (!same(merge(sent, now), now)) throw new Error('저장 확인 안 됨'); setState('ok'); });
+    }).catch(function (e) { setState('fail'); console.error('떡재고 저장', e); })
+      .then(function () { busy = false; if (again) { again = false; return sync(); } });
+  }
+  function save() { S = merge(S, {}); keepLocal(); setState('saving'); sync(); }
+  function items() { return S.items.filter(function (x) { return !x.del; }); }
+  setInterval(function () { var p = el('panel-tteokStock'); if (document.visibilityState === 'visible' && (state === 'fail' || (p && p.classList.contains('active')))) sync(); }, 45000);
+  setTimeout(sync, 6000);
+  function el(i) { return document.getElementById(i); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function f(n) { return Math.round(n).toLocaleString(); }
+  function today() { return getLocalDateStr(); }
+  function addDays(d, n) { var p = d.split('-').map(Number), x = new Date(p[0], p[1] - 1, p[2] + n); return getLocalDateStr(x); }
+  function kd(d) { var p = d.split('-').map(Number); return p[1] + '월 ' + p[2] + '일(' + '일월화수목금토'[new Date(p[0], p[1] - 1, p[2]).getDay()] + ')'; }
+  function norm(s) { return String(s || '').replace(/\((포장|기본)\)/g, '').replace(/\s/g, ''); }
+
+  // 주문 한 줄에 이 떡이 몇 개 들었는지
+  function pieces(q) {
+    q = String(q || '').replace(/,/g, '');
+    var b = q.match(/\((\d+(?:\.\d+)?)\s*(개|알)\)/); if (b) return +b[1];
+    var m = q.match(/^\s*(\d+(?:\.\d+)?)\s*(개|알|입|구)?\s*$/); return m ? +m[1] : null;
+  }
+  function countIn(item, name) {
+    var total = 0, unknown = 0;
+    function one(n, q) {
+      var a = norm(n), t = norm(name), v;
+      var mixed = a === '모찌(흰쑥)' && (t === '흰모찌' || t === '쑥모찌');
+      if (a !== t && !mixed) return false;
+      v = pieces(q); if (v == null) { unknown++; return true; }
+      total += mixed ? Math.ceil(v / 2) : v; return true;
+    }
+    var parts = decomposeSetItem(item.name, item.qty, item.csId, item.items);
+    parts.forEach(function (p) {
+      if (one(p.name, p.qty)) return;
+      var m = String(p.name).match(/^[^(]+\((.+)\)$/); // 안 풀린 세트: "이름(흰모찌 4개, 쑥모찌 4개)"
+      if (!m || !/\d+\s*개/.test(m[1])) return;
+      var sets = parseFloat(p.qty) || 1;
+      m[1].split(/[,\/]\s*/).forEach(function (s) {
+        var k = s.trim().match(/^(.+?)\s*(\d+)\s*개$/); if (k) one(k[1], (k[2] * sets) + '개');
+      });
+    });
+    return { n: total, unknown: unknown };
+  }
+  function demand(name) { // { 날짜: {n, list} }
+    var D = {};
+    [[typeof orders !== 'undefined' ? orders : [], 'receiverName'], [typeof funeralOrders !== 'undefined' ? funeralOrders : [], 'funeralName'],
+     [typeof weddingOrders !== 'undefined' ? weddingOrders : [], 'weddingName'], [typeof otherOrders !== 'undefined' ? otherOrders : [], 'venueName']].forEach(function (src) {
+      (src[0] || []).forEach(function (o) {
+        var d = normalizeDateStr(String(o.deliveryDate || '')); if (!d) return;
+        (o.tteokItems || []).forEach(function (it) {
+          if (!it || !it.name) return;
+          var c = countIn(it, name); if (!c.n && !c.unknown) return;
+          D[d] = D[d] || { n: 0, unknown: 0, list: [] };
+          D[d].n += c.n; D[d].unknown += c.unknown;
+          D[d].list.push({ who: o[src[1]] || o.senderName || '-', n: c.n });
+        });
+      });
+    });
+    return D;
+  }
+  function calc(item, extra) { // extra: {date, n} 지금 접수 중인 주문
+    var ix = -1; S.log.forEach(function (l, i) { if (l.name === item.name && l.type === 'count' && !l.del) ix = i; });
+    if (ix < 0) return { set: false, demand: demand(item.name) };
+    var base = S.log[ix].n, from = S.log[ix].date, start = base, ins = 0, outs = 0;
+    S.log.slice(ix + 1).forEach(function (l) { if (l.name !== item.name || l.del) return; if (l.type === 'in') ins += l.n; if (l.type === 'out') outs += l.n; });
+    base = start + ins - outs;
+    var D = demand(item.name), t = today(), bal = base, now = base, first = null, low = 0, rows = [];
+    if (extra && extra.n) { D[extra.date] = D[extra.date] || { n: 0, list: [] }; D[extra.date] = { n: D[extra.date].n + extra.n, unknown: D[extra.date].unknown, list: D[extra.date].list }; }
+    var miss = 0;
+    Object.keys(D).sort().forEach(function (d) {
+      if (d <= from) return;
+      bal -= D[d].n; miss += D[d].unknown || 0;
+      if (d <= t) now = bal; else rows.push({ d: d, n: D[d].n, bal: bal, list: D[d].list });
+      if (bal < 0 && !first) first = d;
+      if (bal < low) low = bal;
+    });
+    return { set: true, miss: miss, start: start, ins: ins, outs: outs, orders: base - now, now: now, rows: rows, first: first, short: -low, countDate: from };
+  }
+  function lastYield(name) { var y = 0; S.log.forEach(function (l) { if (l.name === name && l.type === 'in' && l.batch > 0 && !l.del) y = Math.round(l.n / l.batch); }); return y; }
+  function dueText(first) {
+    var due = addDays(first, -LEAD);
+    return due < today() ? '2일 전이 지났어요. 바로 확인하세요' : kd(due) + '까지 만들기';
+  }
+
+  window.tsRender = function () {
+    if (!el('tsCards')) return;
+    var need = [], html = '';
+    items().forEach(function (it, i) {
+      var c = calc(it), y = lastYield(it.name), body;
+      if (!c.set) {
+        body = '<div style="font-size:16px;margin:6px 0 12px;">지금 있는 재고를 먼저 넣어주세요</div><button type="button" class="ts-btn" style="width:100%" onclick="tsOpen(' + i + ',\'count\')">기존 재고 넣기</button>';
+      } else {
+        var next = c.rows.slice(0, 1)[0];
+        if (c.first) need.push('<div style="margin-top:4px"><b>' + esc(it.name) + ' ' + f(c.short) + '개 부족</b>' + (y ? ' (' + Math.ceil(c.short / y) + '반죽)' : '') + '<br><span style="font-size:15px">' + kd(c.first) + ' 주문부터 모자라요. ' + dueText(c.first) + '</span></div>');
+        body = '<div style="font-size:14px;color:#555;margin-top:6px">현재 재고</div><div class="ts-num" style="color:' + (c.now < 0 ? '#ab3420' : '#1b2a49') + '">' + f(c.now) + '개</div>' +
+          '<div style="font-size:14px;color:#555;margin-top:2px">' + (it.pan ? '약 ' + (Math.round(c.now / it.pan * 10) / 10) + '판' : '') + (y ? (it.pan ? ', ' : '') + '1반죽 ' + f(y) + '개' : '') + '</div>' +
+          (c.now < 0 ? '<div style="color:#ab3420;font-size:14px;margin-top:6px">0보다 적어요. 재고를 다시 맞춰주세요.</div>' : '') +
+          '<div style="margin-top:10px">' + [['기존 재고 <span style="color:#777;font-size:13px">' + kd(c.countDate) + '</span>', f(c.start)], ['입고', '+' + f(c.ins)], ['주문 출고 <span style="color:#777;font-size:13px">자동</span>', '−' + f(c.orders)], ['소매 출고', '−' + f(c.outs)]].map(function (x) { return '<div class="ts-row" style="padding:6px 0"><span>' + x[0] + '</span><b>' + x[1] + '개</b></div>'; }).join('') + '</div>' +
+          (c.miss ? '<div style="background:#fdf1d3;color:#3a2a05;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px">kg로 들어온 주문 ' + c.miss + '건은 아직 못 셌어요. 실제로는 더 모자랄 수 있어요.</div>' : '') +
+          '<div style="font-size:15px;margin-top:10px">' + (next ? '다음 주문 ' + kd(next.d) + ' ' + f(next.n) + '개' : '들어온 주문이 없어요') + '</div>' +
+          '<div class="ts-btns"><button type="button" class="ts-btn" onclick="tsOpen(' + i + ',\'in\')">입고</button><button type="button" class="ts-btn line" onclick="tsOpen(' + i + ',\'out\')">소매 출고</button></div>' +
+          '<div style="display:flex;gap:18px"><button type="button" class="ts-link" onclick="tsDetail(' + i + ')">날짜별 주문 보기</button><button type="button" class="ts-link" onclick="tsOpen(' + i + ',\'count\')">재고 다시 맞추기</button></div>';
+      }
+      html += '<div class="ts-card"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">' + esc(it.name) + '</b><button type="button" class="ts-link" style="padding:4px 0;color:#777" onclick="tsRemove(' + i + ')">빼기</button></div>' + body + '</div>';
+    });
+    el('tsCards').innerHTML = html;
+    var any = items().some(function (it) { return calc(it).set; });
+    el('tsNeed').innerHTML = need.length ? '<div class="ts-bad" style="margin-bottom:12px"><div style="font-size:14px">만들어야 할 떡</div>' + need.join('') + '</div>' : any ? '<div class="ts-ok" style="margin-bottom:12px">지금 들어온 주문은 재고로 충분해요</div>' : '';
+    var T = { in: '입고', out: '소매 출고', count: '재고 맞춤' };
+    el('tsLog').innerHTML = S.log.filter(function (l) { return !l.del; }).slice(-8).reverse().map(function (l, k) {
+      return '<div class="ts-row"><span>' + kd(l.date) + ' ' + esc(l.time || '') + '<br><b>' + esc(l.name) + ' ' + f(l.n) + '개 ' + T[l.type] + '</b>' + (l.batch ? ' (' + l.batch + '반죽)' : '') + '</span>' + (k === 0 ? '<button type="button" class="ts-small" onclick="tsUndo()">되돌리기</button>' : '') + '</div>';
+    }).join('') || '<div style="color:#777;font-size:14px">아직 기록이 없어요</div>';
+    var known = (typeof getAllKnownTteokNames === 'function' ? getAllKnownTteokNames() : []).filter(function (n) { return !items().some(function (i) { return norm(i.name) === norm(n); }); }).sort(function (a, b) { return a.localeCompare(b, 'ko'); });
+    el('tsAddName').innerHTML = '<option value="">다른 떡 고르기</option>' + known.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+    if (JSON.stringify(S).length > 38000) el('tsNeed').insertAdjacentHTML('beforeend', '<div class="ts-bad" style="margin-bottom:12px">기록이 많이 쌓였어요. 떡마다 "재고 다시 맞추기"를 두 번 해주세요.</div>');
+    setState(state);
+  };
+
+  function modal(h) { el('tsModalBody').innerHTML = h; el('tsModal').style.display = 'flex'; }
+  window.tsClose = function () { el('tsModal').style.display = 'none'; };
+  window.tsOpen = function (i, type) {
+    var it = items()[i], t = { in: '입고: 만들어서 냉동고에 넣은 양', out: '소매 출고: 매장에서 팔려고 꺼낸 양', count: '지금 있는 재고' }[type];
+    modal('<h3 style="margin:0 0 4px;font-size:20px">' + esc(it.name) + '</h3><div style="font-size:16px;margin-bottom:14px">' + t + (type === 'count' ? '<br><span style="font-size:14px;color:#555">오늘 나갈 떡은 빼고 세어주세요</span>' : '') + '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">' +
+      ['<label style="font-size:14px">판<input id="tsP" class="ts-in" inputmode="numeric" placeholder="0"></label>', '<label style="font-size:14px">1판에 몇 개<input id="tsU" class="ts-in" inputmode="numeric" value="' + (it.pan || '') + '"></label>', '<label style="font-size:14px">낱개<input id="tsE" class="ts-in" inputmode="numeric" placeholder="0"></label>'].join('') + '</div>' +
+      (type === 'in' ? '<label style="display:block;font-size:14px;margin-top:12px">몇 반죽 (모르면 비워두세요)<input id="tsB" class="ts-in" inputmode="decimal" placeholder="-"></label>' : '') +
+      '<div id="tsSum" aria-live="polite" style="font-size:22px;font-weight:800;text-align:center;margin:16px 0">0개</div>' +
+      '<div class="ts-btns" style="margin-top:0"><button type="button" class="ts-btn line" onclick="tsClose()">취소</button><button type="button" class="ts-btn" id="tsOk">저장</button></div>');
+    function v(x) { return el(x) ? parseFloat(String(el(x).value).replace(/,/g, '')) || 0 : 0; }
+    function sum() { return Math.round(v('tsP') * v('tsU') + v('tsE')); }
+    el('tsModalBody').oninput = function () { var s = sum(), b = v('tsB'); el('tsSum').textContent = f(s) + '개' + (b > 0 && s ? ' (1반죽 ' + f(s / b) + '개)' : ''); };
+    el('tsP').focus();
+    el('tsOk').onclick = function () {
+      var n = sum();
+      if (v('tsP') > 0 && !v('tsU')) { showToast('1판에 몇 개인지 적어주세요', 'error'); return; }
+      if (type !== 'count' && n <= 0) { showToast('숫자를 적어주세요', 'error'); return; }
+      if (type === 'count' && el('tsP').value === '' && el('tsE').value === '') { showToast('숫자를 적어주세요', 'error'); return; }
+      if (v('tsU') && v('tsU') !== it.pan) { it.pan = v('tsU'); it.u = Date.now(); }
+      var d = new Date();
+      S.log.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), name: it.name, type: type, n: n, batch: v('tsB') || 0, date: today(), time: ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) });
+      save(); tsClose(); tsRender(); warn();
+    };
+  };
+  window.tsDetail = function (i) {
+    var it = items()[i], c = calc(it);
+    modal('<h3 style="margin:0 0 4px;font-size:20px">' + esc(it.name) + '</h3><div style="font-size:15px;margin-bottom:8px">지금 ' + f(c.now) + '개</div>' +
+      (c.rows.map(function (r) { return '<details style="border-bottom:1px solid #eee"><summary style="display:flex;justify-content:space-between;padding:12px 0;font-size:16px;cursor:pointer"><span>' + kd(r.d) + ' <b>' + f(r.n) + '개</b></span><b style="color:' + (r.bal < 0 ? '#ab3420' : '#1d3b2e') + '">' + (r.bal < 0 ? f(-r.bal) + '개 부족' : f(r.bal) + '개 남음') + '</b></summary>' +
+        r.list.map(function (l) { return '<div style="font-size:14px;padding:3px 0 6px 10px;color:#444">' + esc(l.who) + ' ' + f(l.n) + '개</div>'; }).join('') + '</details>'; }).join('') || '<div style="padding:14px 0">내일부터 들어온 주문이 없어요</div>') +
+      '<button type="button" class="ts-btn line" style="width:100%;margin-top:16px" onclick="tsClose()">닫기</button>');
+  };
+  window.tsUndo = function () { var l = S.log.filter(function (x) { return !x.del; }).pop(); if (!l) return; if (!confirm(l.name + ' ' + f(l.n) + '개 기록을 되돌릴까요?')) return; l.del = 1; save(); tsRender(); warn(); if (l) showToast(l.name + ' 기록을 되돌렸어요', 'success'); };
+  window.tsRemove = function (i) { if (!confirm(items()[i].name + '을(를) 재고 목록에서 뺄까요?')) return; var x = items()[i]; x.del = 1; x.u = Date.now(); save(); tsRender(); };
+  window.tsAddItem = function () { var n = el('tsAddName').value; if (!n) { showToast('떡을 골라주세요', 'error'); return; } S = merge(S, { items: [{ name: n, pan: 0, o: Date.now(), u: Date.now() }], log: [] }); save(); tsRender(); };
+  function tsLoad(force) { return Promise.all([loadOrdersFromSheet(true, force), loadFuneralOrdersFromSheet(true, force), loadWeddingOrdersFromSheet(true, force), loadOtherOrdersFromSheet(true, force)]).then(tsRender); }
+  window.tsRefresh = function () { sync(); tsLoad(true).then(function () { showToast('최신 주문으로 다시 계산했어요', 'success'); }); };
+
+  // ── 개인주문 접수 중 경고 한 줄 ──
+  var box = document.createElement('div'); box.id = 'tsWarn'; box.setAttribute('aria-live', 'polite');
+  var list = el('tteokList'); list.parentNode.insertBefore(box, list.nextSibling);
+  function warn() {
+    var dEl = el('deliveryDate'), d = dEl && dEl.value, out = '';
+    if (d && d >= today()) items().forEach(function (it) {
+      var n = 0; (tteokItems || []).forEach(function (x) { n += countIn(x, it.name).n; });
+      if (!n) return;
+      var c0 = calc(it); if (!c0.set) return;
+      var c = calc(it, { date: d, n: n }), more = c.short - c0.short; if (more <= 0) return;
+      // 이 주문 때문에 새로 모자라는 양과, 그게 처음 모자라는 날
+      var hit = d; if (d > today()) { var r = c.rows.filter(function (x) { return x.d >= d && x.bal < 0; })[0]; if (r) hit = r.d; }
+      var late = addDays(hit, -LEAD) < today();
+      out += '<div class="ts-bad" style="margin-top:8px"><b>' + esc(it.name) + ' ' + f(more) + '개 부족</b><br>' + (late ? '새로 만들 시간이 없어요. 실장님께 확인하세요' : kd(addDays(hit, -LEAD)) + '까지 만들어야 해요') + '</div>';
+    });
+    if (box.innerHTML !== out) box.innerHTML = out;
+  }
+  var tm; function later() { clearTimeout(tm); tm = setTimeout(warn, 150); }
+  new MutationObserver(later).observe(list, { childList: true, subtree: true });
+  ['input', 'change', 'click'].forEach(function (e) { el('panel-order').addEventListener(e, later); });
+
+  var s0 = switchTab;
+  switchTab = function (tab) { var r = s0.apply(this, arguments); if (tab === 'tteokStock') { tsRender(); sync(); tsLoad(); } return r; };
+})();
+</script>
+<script>
+/* ============ 빠른접수 (2027-01-01) ============
+   메모를 읽어 개인주문 접수폼을 채움. AI를 쓰지 않고 정해진 규칙으로만 읽음.
+   확실한 것만 채우고, 못 읽은 건 "확인해주세요"에 띄움. 접수 버튼은 누르지 않음. */
+(function () {
+  function el(i) { return document.getElementById(i); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  var ALIAS = { '깨끼': '깨끼떡', '모듬찰떡': '깨끼떡', '영양찰떡': '깨끼떡', '완두': '완두배기', '앙금': '앙금절편', '꿀떡': '꿀떡4색', '호박인절미': '호박인절미(포장)', '호박인': '호박인절미(포장)',
+    '흑임자인절미': '흑임자인절미(포장)', '흑임자인': '흑임자인절미(포장)', '현미아몬드': '아몬드찰떡-현미', '아몬드현미': '아몬드찰떡-현미', '호박아몬드': '아몬드찰떡-호박', '아몬드호박': '아몬드찰떡-호박',
+    '아몬드찰떡': '아몬드찰떡-혼합', '모시': '모시송편', '트리설기': '트리설기(기본)', '크리스마스설기': '트리설기(기본)', '꿀설기': '꿀백설기', '방울': '방울증편', '구름': '구름떡', '호설': '호박설기',
+    '흰찹쌀떡': '흰모찌', '쑥찹쌀떡': '쑥모찌', '호박찹쌀떡': '호박모찌', '흰쑥모찌': '모찌(흰쑥)', '떡국떡': '떡국떡(기본)', '떡볶이': '떡볶이떡' };
+  var VAGUE = { '모찌': 1, '찹쌀떡': 1, '인절미': 1, '송편': 1, '찰떡': 1, '설기': 1 };
+  var nz = function (s) { return String(s).replace(/\s/g, ''); };
+  function dict() {
+    var D = {}; Object.keys(ALIAS).forEach(function (k) { if (TTEOK_DB[ALIAS[k]]) D[k] = ALIAS[k]; });
+    Object.keys(TTEOK_DB).forEach(function (n) { if (/체험단|택배|보자기|박스|케이스|띠지|할증|배송|포장 |비용|보증금|^떡$/.test(n)) return; D[nz(n)] = n; });
+    return Object.keys(D).concat(Object.keys(VAGUE).filter(function (k) { return !D[k]; })).sort(function (a, b) { return b.length - a.length; }).map(function (k) { return [k, D[k] || null]; });
+  }
+  // 글에서 떡 이름과 수량을 차례로 찾음
+  function scan(line, D) {
+    var out = [], rest = '', i = 0;
+    while (i < line.length) {
+      var hit = null, len = 0;
+      for (var j = 0; j < D.length && !hit; j++) { // 띄어쓰기를 무시하고 비교
+        var k = D[j][0], p = i, q = 0;
+        if (line[i] === ' ') break;
+        while (p < line.length && q < k.length) { if (line[p] === ' ') { p++; continue; } if (line[p] !== k[q]) break; p++; q++; }
+        if (q === k.length) { hit = D[j]; len = p - i; }
+      }
+      if (!hit) { rest += line[i++]; continue; }
+      i += len;
+      var m = line.slice(i).match(/^\s*(?:떡)?\s*[:=x]?\s*(\d+(?:\.\d+)?)\s*(개|알|kg|키로|킬로|k|박스|되|판|말|세트)?/i);
+      if (m) i += m[0].length;
+      out.push({ word: hit[0], name: hit[1], qty: m ? +m[1] : 0, unit: m && m[2] ? m[2].toLowerCase().replace(/^(키로|킬로|k)$/, 'kg') : '' });
+    }
+    return { items: out, rest: rest };
+  }
+  function pad(n) { return ('0' + n).slice(-2); }
+  function pickDate(t) {
+    var now = getLocalDateStr().split('-').map(Number), base = new Date(now[0], now[1] - 1, now[2]), m, d;
+    var str = function (x) { return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
+    if (m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일?/) || t.match(/(?:^|[^\d\/.-])(\d{1,2})\/(\d{1,2})(?![\d\/])/)) {
+      if (+m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > 31) return null;
+      d = new Date(now[0], m[1] - 1, +m[2]); if (d < base) d = new Date(now[0] + 1, m[1] - 1, +m[2]); return [str(d), m[0]];
+    }
+    if (m = t.match(/오늘|내일|모레/)) { d = new Date(base); d.setDate(d.getDate() + { '오늘': 0, '내일': 1, '모레': 2 }[m[0]]); return [str(d), m[0]]; }
+    if (m = t.match(/(이번\s*주|다음\s*주|담주)?\s*([월화수목금토일])요일/)) {
+      var w = '일월화수목금토'.indexOf(m[2]), cur = base.getDay(), diff;
+      if (m[1] && /다음|담/.test(m[1])) diff = ((w + 6) % 7) - ((cur + 6) % 7) + 7; else diff = (w - cur + 7) % 7;
+      d = new Date(base); d.setDate(d.getDate() + diff); return [str(d), m[0]];
+    }
+    if (m = t.match(/(?:^|[^\d월])(\d{1,2})일(?!\s*\d*\s*개)/)) { if (+m[1] < 1 || +m[1] > 31) return null; d = new Date(now[0], now[1] - 1, +m[1]); if (d < base) d = new Date(now[0], now[1], +m[1]); return [str(d), m[0]]; }
+    return null;
+  }
+  function pickTime(t) {
+    var re = /(오전|오후|아침|새벽|낮|저녁)?\s*(\d{1,2})(?:\s*시\s*(?:(\d{1,2})\s*분|(반))?|:(\d{2}))/g, a = [], m, guess = false, last = '';
+    while (a.length < 2 && (m = re.exec(t))) {
+      var h = +m[2], ap = m[1] ? (/오후|낮|저녁/.test(m[1]) ? '오후' : '오전') : last;
+      if (h > 12) { h -= 12; ap = '오후'; }
+      if (!ap) { ap = h >= 7 && h < 12 ? '오전' : '오후'; guess = true; }
+      if (h === 12) { ap = '오후'; if (!a.length) guess = false; }
+      if (ap === '오전' && a.length && last === '오전' && h < a[0].h && !m[1]) ap = '오후';
+      var mi = Math.floor((m[4] ? 30 : +(m[3] || m[5] || 0)) / 10) * 10;
+      a.push({ h: h, s: ap + h + '시' + (mi ? mi + '분' : ''), raw: m[0] }); last = ap;
+      if (a.length === 1 && !/^\s*(부터)?\s*(~|-|에서|부터)/.test(t.slice(re.lastIndex))) break;
+    }
+    if (!a.length) return /오전\s*중/.test(t) ? { v: '오전중', raw: ['오전중', '오전 중'] } : /오후\s*중/.test(t) ? { v: '오후중', raw: ['오후중', '오후 중'] } : null;
+    return { v: a.map(function (x) { return x.s; }).join('~'), raw: a.map(function (x) { return x.raw; }), guess: guess, until: /까지|이전|전에|안에/.test(t) };
+  }
+  function makeItem(s, ask) {
+    var label = s.word + (s.qty ? ' ' + s.qty + (s.unit || '') : '');
+    if (!s.name) { ask.push('"' + label + '"는 종류가 여러 가지예요. 직접 골라주세요'); return null; }
+    if (!s.qty) { ask.push(s.name + ' 수량이 없어요'); return null; }
+    var db = TTEOK_DB[s.name] || {}, bn = parseFloat(db.boxUnit), bu = String(db.boxUnit || '').replace(/[\d.\s]/g, '').toLowerCase().replace(/^k$/, 'kg');
+    if (!s.unit || s.unit === '개' || s.unit === '알') {
+      if (!db.unitPrice) { ask.push(label + ': 낱개 값이 없는 떡이에요. 직접 넣어주세요'); return null; }
+      return { name: s.name, qty: s.qty + '개', price: Math.round(db.unitPrice * s.qty) };
+    }
+    var boxes = s.unit === '박스' ? s.qty : s.unit === 'kg' && bu === 'kg' && bn ? s.qty / bn : 0;
+    if (!boxes || !db.boxPrice || boxes % 1) { ask.push(label + ': 단위나 값을 앱이 정할 수 없어요. 직접 넣어주세요'); return null; }
+    return { name: s.name, qty: boxes + '박스(' + (bn ? Math.round(bn * boxes * 10) / 10 + bu : db.boxUnit) + ')', price: Math.round(db.boxPrice * boxes) };
+  }
+  window.qiParse = function (text) {
+    var R = { items: [], ask: [], memo: [], people: {}, addr: '' }, D = dict(), lines = text.split(/\n/).map(function (s) { return s.replace(/\t/g, ' ').trim(); }).filter(Boolean);
+    var dt, tm, pend = null, who = [];
+    var carry = '';
+    lines.forEach(function (raw, li) {
+      var t = raw, m;
+      if (m = t.match(/^(보내는\s*(?:분|사람)|보낸\s*(?:분|이)|주문자|받는\s*(?:분|사람)|받으시는\s*분|수령인?)\s*:?$/)) { carry = /^(보|주)/.test(m[1]) ? 's' : 'r'; return; }
+      var lab = t.match(/^(보내는\s*(?:분|사람)|보낸\s*(?:분|이)|주문자|보)\s*[:)\-\s]/) ? 's' : t.match(/^(받는\s*(?:분|사람)|받으시는\s*분|수령인?|받)\s*[:)\-\s]/) ? 'r' : '';
+      if (lab) t = t.replace(/^(보내는\s*(분|사람)|보낸\s*(분|이)|주문자|보|받는\s*(분|사람)|받으시는\s*분|수령인?|받)\s*[:)\-\s]\s*/, '');
+      var ph = t.match(/01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}/); if (ph && !lab) lab = carry; if (ph) carry = '';
+      var isP = !!(ph || lab);
+      if (ph) t = t.replace(ph[0], ' ');
+      t = t.replace(/(^|\s)(한|두|세|네|다섯|여섯|열)\s*(박스|개|판|되|말|세트)/g, function (x, p, n, u) { return p + { '한': 1, '두': 2, '세': 3, '네': 4, '다섯': 5, '여섯': 6, '열': 10 }[n] + u; });
+      if (!isP && (m = t.match(/^(문구|라벨)\s*[:\s]\s*(.+)$/))) { R.label = m[2]; return; }
+      if (/^(메모|요청)\s*[:\s]/.test(t)) { R.memo.push(t); return; }
+      if (!dt && (m = pickDate(t))) { dt = m[0]; t = t.replace(m[1].trim(), ' ').replace(/\(?[월화수목금토일]요일\)?|\([월화수목금토일]\)/, ' '); }
+      if (!tm && (m = pickTime(t))) { tm = m; m.raw.forEach(function (x) { t = t.replace(x, ' '); }); t = t.replace(/까지|부터|이전|~/g, ' '); }
+      if (/픽업|찾으러|찾아가|방문\s*수령/.test(t)) { R.method = '픽업'; t = t.replace(/픽업|찾으러\s*(오심|감|옴)?|찾아가심?|방문\s*수령/g, ' '); }
+      else if (/택배/.test(t)) { R.method = '택배'; t = t.replace(/택배(로|발송)?/g, ' '); }
+      else if (/배송|배달|퀵/.test(t)) { R.method = '배송'; t = t.replace(/배송|배달|퀵/g, ' '); }
+      if (!R.addr && (m = t.match(/((?:[가-힣]+(?:시|도|구|군)\s+|대전\s*|세종\s*)*[가-힣\d]+(?:동|로|길|읍|면|리)\s*\d+(?:-\d+)?.*)$/))) { R.addr = m[1].trim(); t = t.replace(m[1], ' '); }
+      if (/코리아|덕\s*세트|덕\s*6\s*구|이바지|상차림|쿠키상자/.test(t)) { R.ask.push('"' + t.trim() + '" 세트는 떡 종류에서 직접 골라주세요'); return; }
+      if (m = t.match(/(분홍|은혜)(?:\s*세트|이)?/)) {
+        var set = m[1] + '세트', b = t.replace(m[0], ' ').replace(/\d+\s*구/, ' '), qn = b.match(/(\d+)\s*(개|세트)/) || b.match(/(\d+)/), parts = scan(b.replace(qn ? qn[0] : '', ' , '), D).items;
+        pend = { set: set, qty: qn ? +qn[1] : 0, parts: parts }; R.items.push(pend); return;
+      }
+      var s = scan(t, D);
+      if (isP) {
+        var bare = s.rest.replace(/전화번호|전화|번호|연락처|성함|이름|고객님|[:,\/]/g, ' '), nm = bare.match(/(?:^|\s)([가-힣]{2,5}?)\s*(?:님|씨)?(?=\s|$)/), pv = li ? lines[li - 1].replace(/\s*(님|씨)$/, '') : '';
+        if (!nm && ph && /^[가-힣]{2,4}$/.test(pv) && R.memo.indexOf(lines[li - 1]) > -1) { nm = [' ', pv]; R.memo.splice(R.memo.indexOf(lines[li - 1]), 1); }
+        who.push({ lab: lab, name: nm ? nm[1] : '', phone: ph ? ph[0].replace(/\D/g, '').replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3') : '' });
+        s.rest = nm ? bare.replace(nm[0], ' ') : bare;
+      }
+      if (pend && !pend.parts.length && s.items.length && s.items.every(function (x) { return !x.qty; })) { pend.parts = s.items; return; }
+      s.items.forEach(function (x) { R.items.push(x); });
+      var left2 = s.rest.replace(/[\s,.\/+()~\-:]+/g, ' ').trim();
+      if (left2 && left2.length > 1) R.memo.push(s.items.length || isP ? left2 : t.trim());
+    });
+    R.date = dt; R.time = tm;
+    var fin = [];
+    R.items.forEach(function (x) {
+      if (!x.set) { var it = makeItem(x, R.ask); if (it) fin.push(it); return; }
+      var bad = x.parts.filter(function (p) { return !p.name; });
+      if (!x.qty || !x.parts.length || bad.length) { R.ask.push(x.set + (x.qty ? ' ' + x.qty + '개' : '') + ': ' + (bad.length ? '"' + bad[0].word + '" 종류를' : !x.qty ? '개수를' : '들어갈 떡을') + ' 못 읽었어요. 직접 넣어주세요'); return; }
+      var pr = SET_DB['은혜세트'].prices, zero = [], names = x.parts.map(function (p) { return x.set === '은혜세트' && pr[p.name] == null ? (pr[p.word] != null ? p.word : p.name) : p.name; }), sum = 0;
+      names.forEach(function (n) { var u = getTteokUnitPrice(n, x.set, 'unit'); if (!u) zero.push(n); sum += u; });
+      if (zero.length) { R.ask.push(x.set + ' ' + x.qty + '개: ' + zero.join(', ') + ' 값이 등록돼 있지 않아요. 직접 넣어주세요'); return; }
+      fin.push({ name: x.set + '(' + names.join('/') + ')', qty: x.qty + '개', price: Math.round(sum * x.qty) + (x.set === '분홍세트' ? (SET_DB['분홍세트'].boxFee || 0) * x.qty : 0) });
+    });
+    R.items = fin;
+    var S = who.filter(function (w) { return w.lab === 's'; })[0], V = who.filter(function (w) { return w.lab === 'r'; })[0], F = who.filter(function (w) { return !w.lab; });
+    if (!S) S = F.shift(); if (!V) V = F.shift();
+    if (S && !V && R.method === '픽업') V = S;
+    R.sender = S || null; R.receiver = V || null;
+    if (!S) R.ask.push('보내는 분을 못 찾았어요'); else if (!S.name || !S.phone) R.ask.push('보내는 분 ' + (S.name ? '전화번호' : '이름') + '를 확인해주세요');
+    if (!V) R.ask.push('받는 분을 못 찾았어요'); else if (V !== S && (!V.name || !V.phone)) R.ask.push('받는 분 ' + (V.name ? '전화번호' : '이름') + '를 확인해주세요');
+    if (!dt) R.ask.push('배송 날짜를 못 찾았어요');
+    if (!tm) R.ask.push('시간을 못 찾았어요'); else { if (tm.guess) R.ask.push('시간: ' + tm.v.replace('~', ' ~ ') + ' (오전 오후가 맞는지 봐주세요)'); if (tm.until) R.ask.push('시간에 "까지"라고 적혀 있어요. 확인해주세요'); }
+    if (!fin.length) R.ask.push('떡을 못 읽었어요');
+    if (R.addr) R.ask.push('주소는 검색해서 넣어주세요: ' + R.addr); else if (R.method !== '픽업') R.ask.push('주소가 없어요');
+    return R;
+  };
+  function fire(e, t) { e.dispatchEvent(new Event(t, { bubbles: true })); }
+  function log(a, b) { try { if (window.__usageLog) window.__usageLog.log('빠른접수', 'quick', a, b || ''); } catch (e) {} }
+  window.qiFill = function () {
+    var text = el('qiText').value.trim(); if (!text) { showToast('메모를 적어주세요', 'error'); return; }
+    if ((tteokItems.length || el('senderName').value || el('receiverName').value) && !confirm('지금 접수폼에 적힌 내용을 지우고 새로 채울까요?')) return;
+    var R;
+    try {
+      R = qiParse(text);
+      if (currentOrderType === 'multi') switchOrderType('single');
+      resetForm();
+      var put = function (id, v, ev) { if (!v) return; el(id).value = v; if (ev) fire(el(id), ev); };
+      if (R.sender) { put('senderName', R.sender.name); put('senderPhone', R.sender.phone, 'input'); }
+      if (R.receiver) { put('receiverName', R.receiver.name); put('receiverPhone', R.receiver.phone, 'input'); }
+      if (R.method) { var rb = document.querySelector('input[name="deliveryMethod"][value="' + R.method + '"]'); if (rb) { rb.checked = true; toggleDeliveryMethod(R.method); } }
+      el('deliveryDate').value = R.date || ''; if (R.date) fire(el('deliveryDate'), 'change');
+      if (R.time) { 
+        var T = 'deliveryTimeCustom'; if (/중$/.test(R.time.v)) el(T + '-type').value = R.time.v;
+        else { el(T + '-type').value = 'range'; R.time.v.split('~').forEach(function (x, i) { var q = x.match(/^(오전|오후)(\d+)(시.*)$/), k = i ? 'e' : 's'; el(T + '-' + k + 'h').value = q[1] + q[2]; el(T + '-' + k + 'm').value = q[3]; }); }
+        deliveryTimeCustomUpdate();
+        if (el(T).value !== R.time.v) R.ask.push('시간 ' + R.time.v + '은 직접 골라주세요');
+      }
+      if (R.label) el('labelText').value = R.label;
+      if (R.memo.length) el('memo').value = R.memo.join(' // ');
+      R.items.forEach(function (i) { tteokItems.push(i); }); renderTteokList();
+      if (tteokItems.length) { el('priceProduct').value = tteokItems.reduce(function (s, t) { return s + (t.price || 0); }, 0); calcTotal(); }
+    } catch (e) { log('실패', String(e && e.message || e)); el('qiResult').innerHTML = '<div class="ts-bad">메모를 읽다가 오류가 났어요. 아래 "잘못 읽었어요"를 눌러주세요.</div>' + bad(); return; }
+    if (!R.items.length && !R.sender && !R.receiver && !R.date) { log('못읽음'); el('qiResult').innerHTML = '<div class="ts-bad">주문 내용을 찾지 못했어요. 떡 이름과 수량, 날짜를 적어주세요.</div>' + bad(); return; }
+    log('채우기', '확인 ' + R.ask.length + '개');
+    el('qiResult').innerHTML = (R.ask.length ? '<div style="background:#fdf1d3;color:#3a2a05;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.6"><b>확인해주세요</b><br>' + R.ask.map(esc).join('<br>') + '</div>' : '') +
+      '<div class="ts-ok" style="margin-top:8px">읽은 내용으로 아래 접수폼을 채웠어요. 맞는지 보고 접수해주세요.</div>' + bad();
+  };
+  function bad() { return '<button type="button" class="ts-link" onclick="qiBad()">잘못 읽었어요</button>'; }
+  window.qiBad = function () { // 전화번호와 이름은 가리고 남김
+    var t = el('qiText').value, R; try { R = qiParse(t); } catch (e) {}
+    t = t.replace(/01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}/g, '[전화]');
+    [R && R.sender, R && R.receiver].forEach(function (p) { if (p && p.name) t = t.split(p.name).join('[이름]'); });
+    if (R && R.addr) t = t.split(R.addr).join('[주소]');
+    log('안돼요', t.replace(/\n/g, ' ⏎ ').slice(0, 500)); if (window.__usageLog) window.__usageLog.flush();
+    showToast('기록했어요. 이번 주문은 직접 넣어주세요', 'success');
+  };
+  window.qiToggle = function () { var b = el('qiBox'), on = b.style.display === 'none'; b.style.display = on ? '' : 'none'; if (on) el('qiText').focus(); };
+  var h = document.querySelector('#panel-order .form-card h2');
+  h.insertAdjacentHTML('afterend', '<button type="button" class="ts-btn line" style="width:100%;margin-bottom:14px" onclick="qiToggle()">메모로 빠르게 채우기</button>' +
+    '<div id="qiBox" style="display:none;margin-bottom:20px"><textarea id="qiText" rows="7" aria-label="주문 메모" placeholder="전화 받으면서 편하게 적으세요&#10;&#10;보 김영희 010-1234-5678&#10;받 박철수 010-9876-5432&#10;1월 14일 오전 9시~11시 배송&#10;은혜 30개 백설기 완두 흰모찌&#10;흰모찌 40개" style="width:100%;box-sizing:border-box;border:1.5px solid #c3cad8;border-radius:12px;padding:14px;font-size:16px;line-height:1.6;font-family:inherit"></textarea>' +
+    '<button type="button" class="ts-btn" style="width:100%;margin-top:8px" onclick="qiFill()">접수폼 채우기</button><div id="qiResult" aria-live="polite" style="margin-top:10px"></div></div>');
+})();
+</script>
 </body>
 </html>
