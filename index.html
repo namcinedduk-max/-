@@ -22610,6 +22610,82 @@ function showToast(msg, type='') {
     if (!boxes || !db.boxPrice || boxes % 1) { ask.push(label + ': 단위나 값을 앱이 정할 수 없어요. 직접 넣어주세요'); return null; }
     return { name: s.name, qty: boxes + '박스(' + (bn ? Math.round(bn * boxes * 10) / 10 + bu : db.boxUnit) + ')', price: Math.round(db.boxPrice * boxes) };
   }
+  // ── 정해진 세트: 덕세트, 덕6구, 코리아 대/소, 이바지, 상차림 ──
+  var SET_RE = /(덕\s*6\s*구(?:\s*세트)?|덕\s*세트|이바지\s*(?:세트)?\s*[\(（]?\s*(?:대|소|大|小)(?![가-힣])[\)）]?|상차림(?:\s*세트)?|코리아\s*(?:세트)?\s*[\(（]?\s*(?:대|소|大|小)(?![가-힣])[\)）]?)/;
+  function shortMochi(t) { // 흰8 쑥8 호4, 모찌 3종, 흰쑥호 같은 줄임말
+    if (/모찌\s*\(\s*흰\s*[,.\/]?\s*쑥\s*\)|흰쑥\s*모찌/.test(t)) return t;
+    t = t.replace(/(?:모찌|찹쌀떡)\s*(?:\d+\s*(?:개|구)?)?\s*([23])\s*종/g, function (x, n) { return n === '3' ? ' 흰쑥호 ' : ' 흰쑥 '; }).replace(/찰떡류?\s*(?:\d+\s*(?:개|구)?)?\s*\d\s*종/g, ' ').replace(/\d+\s*구(?![가-힣])/g, ' ');
+    t = t.replace(/흰\s*[\/,.+]?\s*쑥\s*[\/,.+]?\s*호박?(?![가-힣])/g, ' 흰모찌 쑥모찌 호박모찌 ').replace(/흰\s*[\/,.+]?\s*쑥(?![가-힣])/g, ' 흰모찌 쑥모찌 ');
+    var has = /(^|[^가-힣])(흰|쑥)(?![가-힣])/.test(t);
+    t = t.replace(/(^|[^가-힣])(흰|쑥)(?![가-힣])/g, '$1$2모찌');
+    return has ? t.replace(/(^|[^가-힣])호박?(?![가-힣])/g, '$1호박모찌') : t;
+  }
+  function readSet(t, D) {
+    var m = t.match(SET_RE), key = m[0].replace(/[\s()（）]/g, '').replace('세트', ''), b = t.slice(m.index + m[0].length), pre = t.slice(0, m.index), n = 0, big = false, q;
+    if (q = b.match(/(\d+)\s*세트/)) n = +q[1]; else if (q = b.match(/^\s*(\d+)\s*(?:개|박스)/)) { n = +q[1]; big = n > 8; } else if (q = b.match(/[x×*]\s*(\d+)/i)) n = +q[1];
+    if (q) b = b.replace(q[0], ' ');
+    var s = scan(shortMochi(b), D);
+    return { kind: /^덕6/.test(key) ? '덕6구세트' : /^덕/.test(key) ? '덕세트' : /^상/.test(key) ? '상차림' : key.slice(0, 3) + (/[대大]$/.test(key) ? '大' : '小'), sets: n, big: big, parts: s.items, honey: /꿀/.test(b), basic: /기본|백설기/.test(b), rest: pre + ' ' + s.rest.replace(/세트|상자|포장|기본|꿀/g, ' '), raw: t.trim() };
+  }
+  function buildSet(x, R) {
+    var n = x.sets || 1, ask = [], P = [], out = null;
+    var fail = function (why) { R.ask.push('"' + x.raw + '": ' + why + ' 직접 골라주세요'); return null; };
+    if (R.method === '택배' && /덕6구|코리아/.test(x.kind)) return fail('택배용 세트는 값이 달라요.');
+    if (x.kind === '상차림' || /^코리아/.test(x.kind)) {
+      var cs = (window.CUSTOM_SETS || []).filter(function (c) { return x.kind === '상차림' ? /^상차림/.test(c.name) && (x.honey ? /꿀/.test(c.name) : x.basic && /기본/.test(c.name)) : nz(c.name).replace(/[()]/g, '').replace('대', '大').replace('소', '小') === x.kind; })[0];
+      if (!cs) return fail(x.kind === '상차림' ? '기본백설기인지 꿀설기인지 못 읽었어요.' : '등록된 세트를 못 찾았어요.');
+      var it = null, pp = null, add = 0;
+      if (x.kind === '상차림') { var p0 = (cs.presets || [])[0]; if (!p0) return fail('구성을 못 찾았어요.'); it = p0.items; pp = p0.price; add = p0.addStd || 0; }
+      else {
+        if (!x.parts.length) return fail('들어갈 떡을 못 읽었어요.');
+        if (x.parts.some(function (p) { return !p.name; })) return fail('모찌나 찰떡 종류를 못 읽었어요.');
+        if (x.parts.some(function (p) { return p.unit && !/개|알/.test(p.unit); })) return fail('수량 단위를 못 읽었어요.');
+        var noq = x.parts.filter(function (p) { return !p.qty; }), last = x.parts[x.parts.length - 1].qty, names = function (L) { return L.map(function (i) { return i.name; }).sort().join('|'); };
+        if (!noq.length) it = x.parts;
+        else if (noq.length === x.parts.length || noq.length === x.parts.length - 1 && last) {
+          var pre = (cs.presets || []).filter(function (q) { return !/택배|직접/.test(q.label) && names(q.items) === names(x.parts) && (!last || q.items.reduce(function (a, i) { return a + i.qty; }, 0) === last); })[0];
+          if (pre) it = pre.items;
+          else if (last && last % x.parts.length === 0) { it = x.parts.map(function (p) { return { name: p.name, qty: last / x.parts.length }; }); ask.push('모두 ' + last + '개로 보고 ' + it[0].qty + '개씩 나눴어요'); }
+        }
+        if (!it) return fail('떡마다 몇 개인지 못 읽었어요.');
+      }
+      it = it.map(function (i) { return { name: i.name, qty: i.qty, unit: i.unit || '개' }; });
+      var u = csOrderUnitInfo(cs, it, pp, add).unit; if (!u) return fail('값을 계산할 수 없어요.');
+      if (pp == null && it.some(function (i) { return !(TTEOK_DB[i.name] && TTEOK_DB[i.name].unitPrice); })) return fail('낱개 값이 없는 떡이 있어요.');
+      out = { name: cs.name + '(' + it.map(function (i) { return i.name + ' ' + i.qty + i.unit; }).join(', ') + ')', qty: n + '세트', price: u * n, csId: cs.id }; if (cs.advancedMode) out.items = it;
+    } else {
+      var ib = /^이바지/.test(x.kind), L = (ib ? IBAJI_SET_CONFIGS : DEOK_SET_CONFIGS).filter(function (c) { return c.setType === x.kind; });
+      var vague = x.parts.some(function (p) { return !p.name && /모찌|찹쌀떡/.test(p.word); });
+      if (x.parts.some(function (p) { return !p.name && !/모찌|찹쌀떡/.test(p.word); })) return fail('떡 종류를 못 읽었어요.');
+      P = x.parts.filter(function (p) { return p.name; });
+      var fit = function (c, loose) { // 맞으면 찰떡 목록을, 아니면 null
+        var F = {}, k = c.hasChalTteok ? c.chalTteokSlots : [], rest = [], ok = true, seen = 0, moF = c.items.filter(function (i) { return /모찌/.test(i.name); });
+        c.items.forEach(function (i) { F[i.name] = i; });
+        P.forEach(function (p) { if (F[p.name]) { seen++; if (p.qty && p.qty !== F[p.name].qty) ok = false; } else rest.push(p); });
+        if (vague) { if (moF.length !== 2) return null; seen += 2; }
+        if (!ok || (!loose && seen < c.items.length) || (loose && seen)) return null;
+        if (!k.length) return rest.length ? null : [];
+        if (!rest.length || k.length % rest.length || rest.some(function (p) { return /모찌|앙금/.test(p.name); })) return null; // 찰떡 자리에는 찰떡만
+        var rep = k.length / rest.length, res = [];
+        rest.forEach(function (p) { for (var z = 0; z < rep; z++) res.push({ name: p.name, qty: p.qty ? p.qty / rep : k[res.length].qty }); });
+        if (res.reduce(function (a, i) { return a + i.qty; }, 0) !== k.reduce(function (a, i) { return a + i.qty; }, 0)) return null;
+        if (rep > 1) res.rep = true; return res;
+      };
+      var H = L.map(function (c) { return [c, fit(c, false)]; }).filter(function (h) { return h[1]; }), loose = false;
+      if (!H.length && P.length && !vague) { H = L.map(function (c) { return [c, c.hasChalTteok && c.items.length ? fit(c, true) : null]; }).filter(function (h) { return h[1]; }); loose = H.length > 0; }
+      if (x.kind === '이바지大' && !x.parts.length) H = [[L[0], []]];
+      if (H.length !== 1 || !H[0][0]) return fail(x.parts.length ? '구성이 정해진 것과 안 맞아요.' : '들어갈 떡을 못 읽었어요.');
+      var c = H[0][0], chal = H[0][1], base = c.chalBasePrice || SET_DB['덕세트'].baseMocciPrice || 1000, extra = 0;
+      if (!ib) chal.forEach(function (i) { extra += Math.max(0, (TTEOK_DB[i.name] ? TTEOK_DB[i.name].unitPrice : 0) - base) * i.qty; });
+      var desc = c.items.map(function (i) { return i.name + ' ' + (typeof i.qty === 'string' ? i.qty : i.qty + (i.unit || '개')); }).concat(chal.map(function (i) { return i.name + ' ' + i.qty + '개'; })).join(', '), nm = c.customName || c.setType;
+      out = { name: nm + '(' + desc + ')', displayName: nm + '(' + (c.customLabel || c.label) + ' / ' + desc + ')', qty: n + '세트', price: (c.basePrice + extra) * n };
+      if (loose) ask.push(c.items.map(function (i) { return i.name + ' ' + i.qty; }).join(', ') + '개가 같이 들어간 구성으로 넣었어요');
+      if (chal.rep) ask.push('찰떡을 ' + chal.map(function (i) { return i.name + ' ' + i.qty; }).join(', ') + '개로 나눴어요');
+    }
+    if (!x.sets) ask.push('몇 세트인지 없어서 1세트로 넣었어요'); if (x.big) ask.push(n + '세트로 읽었어요');
+    ask.forEach(function (a) { R.ask.push(x.kind + ': ' + a + '. 맞는지 봐주세요'); });
+    return out;
+  }
   window.qiParse = function (text) {
     var R = { items: [], ask: [], memo: [], people: {}, addr: '' }, D = dict(), lines = text.split(/\n/).map(function (s) { return s.replace(/\t/g, ' ').trim(); }).filter(Boolean);
     var dt, tm, pend = null, who = [];
@@ -22631,12 +22707,15 @@ function showToast(msg, type='') {
       else if (/택배/.test(t)) { R.method = '택배'; t = t.replace(/택배(로|발송)?/g, ' '); }
       else if (/배송|배달|퀵/.test(t)) { R.method = '배송'; t = t.replace(/배송|배달|퀵/g, ' '); }
       if (!R.addr && (m = t.match(/((?:[가-힣]+(?:시|도|구|군)\s+|대전\s*|세종\s*)*[가-힣\d]+(?:동|로|길|읍|면|리)\s*\d+(?:-\d+)?.*)$/))) { R.addr = m[1].trim(); t = t.replace(m[1], ' '); }
-      if (/코리아|덕\s*세트|덕\s*6\s*구|이바지|상차림|쿠키상자/.test(t)) { R.ask.push('"' + t.trim() + '" 세트는 떡 종류에서 직접 골라주세요'); return; }
+      if (/쿠키상자|떡국\s*(?:선물|실속)|실속\s*세트/.test(t) || t.split(SET_RE).length > 3) { R.ask.push('"' + t.trim() + '" 세트는 떡 종류에서 직접 골라주세요'); return; }
+      if (!isP && SET_RE.test(t)) { pend = readSet(t, D); R.items.push(pend); var lo = pend.rest.replace(/[\s,.\/+()~\-:]+/g, ' ').trim(); if (lo.length > 1) R.memo.push(lo); return; }
+      if (/코리아|이바지|덕\s*6/.test(t)) { R.ask.push('"' + t.trim() + '" 세트는 대인지 소인지 못 읽었어요. 직접 골라주세요'); return; }
       if (m = t.match(/(분홍|은혜)(?:\s*세트|이)?/)) {
         var set = m[1] + '세트', b = t.replace(m[0], ' ').replace(/\d+\s*구/, ' '), qn = b.match(/(\d+)\s*(개|세트)/) || b.match(/(\d+)/), parts = scan(b.replace(qn ? qn[0] : '', ' , '), D).items;
         pend = { set: set, qty: qn ? +qn[1] : 0, parts: parts }; R.items.push(pend); return;
       }
-      var s = scan(t, D);
+      var s = scan(t, D), open = pend && pend.kind && !pend.parts.length;
+      if (open) { var s2 = scan(shortMochi(t), D), sumQ = s2.items.reduce(function (a, i) { return a + i.qty; }, 0); if (s2.items.length && (s2.items.every(function (i) { return !i.qty; }) || s2.items.length > 1 && sumQ <= 45)) { pend.parts = s2.items; pend.raw += ' ' + raw; return; } }
       if (isP) {
         var bare = s.rest.replace(/전화번호|전화|번호|연락처|성함|이름|고객님|[:,\/]/g, ' '), nm = bare.match(/(?:^|\s)([가-힣]{2,5}?)\s*(?:님|씨)?(?=\s|$)/), pv = li ? lines[li - 1].replace(/\s*(님|씨)$/, '') : '';
         if (!nm && ph && /^[가-힣]{2,4}$/.test(pv) && R.memo.indexOf(lines[li - 1]) > -1) { nm = [' ', pv]; R.memo.splice(R.memo.indexOf(lines[li - 1]), 1); }
@@ -22651,6 +22730,7 @@ function showToast(msg, type='') {
     R.date = dt; R.time = tm;
     var fin = [];
     R.items.forEach(function (x) {
+      if (x.kind) { var bs = buildSet(x, R); if (bs) fin.push(bs); return; }
       if (!x.set) { var it = makeItem(x, R.ask); if (it) fin.push(it); return; }
       var bad = x.parts.filter(function (p) { return !p.name; });
       if (!x.qty || !x.parts.length || bad.length) { R.ask.push(x.set + (x.qty ? ' ' + x.qty + '개' : '') + ': ' + (bad.length ? '"' + bad[0].word + '" 종류를' : !x.qty ? '개수를' : '들어갈 떡을') + ' 못 읽었어요. 직접 넣어주세요'); return; }
@@ -22674,6 +22754,7 @@ function showToast(msg, type='') {
   };
   function fire(e, t) { e.dispatchEvent(new Event(t, { bubbles: true })); }
   function log(a, b) { try { if (window.__usageLog) window.__usageLog.log('빠른접수', 'quick', a, b || ''); } catch (e) {} }
+  var lastWho = '';
   window.qiFill = function () {
     var text = el('qiText').value.trim(); if (!text) { showToast('메모를 적어주세요', 'error'); return; }
     if ((tteokItems.length || el('senderName').value || el('receiverName').value) && !confirm('지금 접수폼에 적힌 내용을 지우고 새로 채울까요?')) return;
@@ -22681,11 +22762,15 @@ function showToast(msg, type='') {
     try {
       R = qiParse(text);
       if (currentOrderType === 'multi') switchOrderType('single');
-      resetForm();
+      // 같은 메모를 고쳐서 다시 채울 때는, 직원이 이미 찾은 주소와 배송비를 지우지 않음
+      var fee = el('priceDelivery'), who = (R.sender ? R.sender.name + R.sender.phone : '') + '|' + R.addr, keep = null;
+      if (who !== '|' && who === lastWho && el('deliveryAddr1').value && R.method !== '픽업') keep = { a: el('deliveryAddr1').value, b: el('deliveryAddr2').value, f: fee.dataset.baseFee !== undefined ? fee.dataset.baseFee : fee.value };
+      resetForm(); lastWho = who;
       var put = function (id, v, ev) { if (!v) return; el(id).value = v; if (ev) fire(el(id), ev); };
       if (R.sender) { put('senderName', R.sender.name); put('senderPhone', R.sender.phone, 'input'); }
       if (R.receiver) { put('receiverName', R.receiver.name); put('receiverPhone', R.receiver.phone, 'input'); }
       if (R.method) { var rb = document.querySelector('input[name="deliveryMethod"][value="' + R.method + '"]'); if (rb) { rb.checked = true; toggleDeliveryMethod(R.method); } }
+      if (keep) { el('deliveryAddr1').value = keep.a; el('deliveryAddr2').value = keep.b; if (keep.f !== '') { fee.value = keep.f; fee.dataset.baseFee = keep.f; } R.ask = R.ask.filter(function (x) { return !/^주소/.test(x); }); }
       el('deliveryDate').value = R.date || ''; if (R.date) fire(el('deliveryDate'), 'change');
       if (R.time) { 
         var T = 'deliveryTimeCustom'; if (/중$/.test(R.time.v)) el(T + '-type').value = R.time.v;
@@ -22697,26 +22782,56 @@ function showToast(msg, type='') {
       if (R.memo.length) el('memo').value = R.memo.join(' // ');
       R.items.forEach(function (i) { tteokItems.push(i); }); renderTteokList();
       if (tteokItems.length) { el('priceProduct').value = tteokItems.reduce(function (s, t) { return s + (t.price || 0); }, 0); calcTotal(); }
-    } catch (e) { log('실패', String(e && e.message || e)); el('qiResult').innerHTML = '<div class="ts-bad">메모를 읽다가 오류가 났어요. 아래 "잘못 읽었어요"를 눌러주세요.</div>' + bad(); return; }
-    if (!R.items.length && !R.sender && !R.receiver && !R.date) { log('못읽음'); el('qiResult').innerHTML = '<div class="ts-bad">주문 내용을 찾지 못했어요. 떡 이름과 수량, 날짜를 적어주세요.</div>' + bad(); return; }
-    log('채우기', '확인 ' + R.ask.length + '개');
+    } catch (e) { log('실패', String(e && e.message || e) + ' || 메모: ' + qiMasked()); el('qiResult').innerHTML = '<div class="ts-bad">메모를 읽다가 오류가 났어요. 아래 "잘못 읽었어요"를 눌러주세요.</div>' + bad(); return; }
+    if (!R.items.length && !R.sender && !R.receiver && !R.date) { log('못읽음', '메모: ' + qiMasked()); el('qiResult').innerHTML = '<div class="ts-bad">주문 내용을 찾지 못했어요. 떡 이름과 수량, 날짜를 적어주세요.</div>' + bad(); return; }
+    log('채우기', '메모: ' + qiMasked() + ' || 확인: ' + R.ask.filter(function (x) { return !/^주소/.test(x); }).map(hideNo).join(' / '));
     el('qiResult').innerHTML = (R.ask.length ? '<div style="background:#fdf1d3;color:#3a2a05;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.6"><b>확인해주세요</b><br>' + R.ask.map(esc).join('<br>') + '</div>' : '') +
       '<div class="ts-ok" style="margin-top:8px">읽은 내용으로 아래 접수폼을 채웠어요. 맞는지 보고 접수해주세요.</div>' + bad();
   };
-  function bad() { return '<button type="button" class="ts-link" onclick="qiBad()">잘못 읽었어요</button>'; }
-  window.qiBad = function () { // 전화번호와 이름은 가리고 남김
-    var t = el('qiText').value, R; try { R = qiParse(t); } catch (e) {}
-    t = t.replace(/01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}/g, '[전화]');
+  function hideNo(t) { return t.replace(/0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}/g, '[전화]'); }
+  function bad() { return '<button type="button" class="ts-link" onclick="fbOpen()">잘못 읽었어요</button>'; }
+  window.qiMasked = function () { // 이름, 전화, 주소를 가린 메모
+    var box = el('qiBox'), t = el('qiText').value.trim(), R; if (!t || box.style.display === 'none') return '';
+    try { R = qiParse(t); } catch (e) {}
+    t = t.replace(/0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}/g, '[전화]');
     [R && R.sender, R && R.receiver].forEach(function (p) { if (p && p.name) t = t.split(p.name).join('[이름]'); });
     if (R && R.addr) t = t.split(R.addr).join('[주소]');
-    log('안돼요', t.replace(/\n/g, ' ⏎ ').slice(0, 500)); if (window.__usageLog) window.__usageLog.flush();
-    showToast('기록했어요. 이번 주문은 직접 넣어주세요', 'success');
+    return t.replace(/\s*\n\s*/g, ' / ').slice(0, 500);
   };
   window.qiToggle = function () { var b = el('qiBox'), on = b.style.display === 'none'; b.style.display = on ? '' : 'none'; if (on) el('qiText').focus(); };
   var h = document.querySelector('#panel-order .form-card h2');
   h.insertAdjacentHTML('afterend', '<button type="button" class="ts-btn line" style="width:100%;margin-bottom:14px" onclick="qiToggle()">메모로 빠르게 채우기</button>' +
     '<div id="qiBox" style="display:none;margin-bottom:20px"><textarea id="qiText" rows="7" aria-label="주문 메모" placeholder="전화 받으면서 편하게 적으세요&#10;&#10;보 김영희 010-1234-5678&#10;받 박철수 010-9876-5432&#10;1월 14일 오전 9시~11시 배송&#10;은혜 30개 백설기 완두 흰모찌&#10;흰모찌 40개" style="width:100%;box-sizing:border-box;border:1.5px solid #c3cad8;border-radius:12px;padding:14px;font-size:16px;line-height:1.6;font-family:inherit"></textarea>' +
     '<button type="button" class="ts-btn" style="width:100%;margin-top:8px" onclick="qiFill()">접수폼 채우기</button><div id="qiResult" aria-live="polite" style="margin-top:10px"></div></div>');
+})();
+</script>
+<script>
+/* ============ 이상해요 적기 (2027-01-01) ============
+   직원이 적은 내용을 "남씨네 앱 기록 로그" 시트에 남김 (이벤트: 이상해요). 전화번호는 가림. */
+(function () {
+  function el(i) { return document.getElementById(i); }
+  function hide(t) { return t.replace(/0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}/g, '[전화]').replace(/\s*\n\s*/g, ' / ').trim(); }
+  function where() { var b = document.querySelector('.tab-btn.active'), p = document.querySelector('.panel.active'); return [b ? b.textContent.trim() : '', p ? p.id.replace('panel-', '') : ''].join(' '); }
+  document.body.insertAdjacentHTML('beforeend',
+    '<button type="button" id="fbBtn" onclick="fbOpen()" style="position:fixed;left:12px;bottom:12px;z-index:900;height:44px;padding:0 16px;border-radius:22px;border:2px solid #1b2a49;background:#fff;color:#1b2a49;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2)">이상해요</button>' +
+    '<div id="fbModal" role="dialog" aria-modal="true" aria-labelledby="fbTitle" style="display:none;position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);align-items:flex-end;justify-content:center"><div style="background:#fff;width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px;box-sizing:border-box">' +
+    '<h3 id="fbTitle" style="margin:0 0 10px;font-size:20px">뭐가 이상해요?</h3>' +
+    '<textarea id="fbText" rows="5" maxlength="500" aria-labelledby="fbTitle" placeholder="편하게 적어주세요&#10;예) 모찌 30개 적었는데 떡이 안 들어가요" style="width:100%;box-sizing:border-box;border:1.5px solid #c3cad8;border-radius:12px;padding:14px;font-size:16px;line-height:1.6;font-family:inherit"></textarea>' +
+    '<div id="fbMemo" style="display:none;font-size:14px;color:#555;margin-top:8px">빠르게 채우기에 적은 메모도 같이 보내요</div>' +
+    '<div class="ts-btns"><button type="button" class="ts-btn line" onclick="fbClose()">취소</button><button type="button" class="ts-btn" onclick="fbSend()">보내기</button></div></div></div>');
+  var memo = '';
+  window.fbOpen = function () {
+    memo = window.qiMasked ? window.qiMasked() : '';
+    el('fbMemo').style.display = memo ? '' : 'none'; el('fbModal').style.display = 'flex'; el('fbText').focus();
+  };
+  window.fbClose = function () { el('fbModal').style.display = 'none'; };
+  window.fbSend = function () {
+    var t = hide(el('fbText').value), L = window.__usageLog;
+    if (!t) { showToast('내용을 적어주세요', 'error'); return; }
+    if (!L || navigator.onLine === false) { showToast('인터넷이 끊겨서 못 보냈어요. 잠시 뒤 다시 눌러주세요', 'error'); return; }
+    L.log('이상해요', where(), t, memo ? '메모: ' + memo : ''); L.flush();
+    el('fbText').value = ''; fbClose(); showToast('보냈어요. 고맙습니다', 'success');
+  };
 })();
 </script>
 </body>
