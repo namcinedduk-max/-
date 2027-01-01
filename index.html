@@ -22612,6 +22612,7 @@ function showToast(msg, type='') {
     return { name: s.name, qty: boxes + '박스(' + (bn ? Math.round(bn * boxes * 10) / 10 + bu : db.boxUnit) + ')', price: Math.round(db.boxPrice * boxes) };
   }
   // ── 정해진 세트: 덕세트, 덕6구, 코리아 대/소, 이바지, 상차림 ──
+  var BLD = '시청|구청|도청|교육청|경찰청|경찰서|세무서|법원|검찰청|주민센터|행정복지센터|우체국|병원|의원|대학교|고등학교|중학교|초등학교|유치원|어린이집|아파트|오피스텔|빌딩|타워|호텔|웨딩홀|컨벤션|장례식장|교회|성당|은행|연구원|연구소|도서관|회관|청사', BLD_RE = new RegExp('(?:'+BLD+')(?:\\s+\\S*(?:층|호|동|관|과|실|팀|부|국|홀|로비|입구|앞|병동))*$');
   var SET_RE = /(덕\s*6\s*구(?:\s*세트)?|덕\s*세트|이바지\s*(?:세트)?\s*[\(（]?\s*(?:대|소|大|小)(?![가-힣])[\)）]?|상차림(?:\s*세트)?|코리아\s*(?:세트)?\s*[\(（]?\s*(?:대|소|大|小)(?![가-힣])[\)）]?)/;
   function shortMochi(t) { // 흰8 쑥8 호4, 모찌 3종, 흰쑥호 같은 줄임말
     if (/모찌\s*\(\s*흰\s*[,.\/]?\s*쑥\s*\)|흰쑥\s*모찌/.test(t)) return t;
@@ -22675,7 +22676,14 @@ function showToast(msg, type='') {
       var H = L.map(function (c) { return [c, fit(c, false)]; }).filter(function (h) { return h[1]; }), loose = false;
       if (!H.length && P.length && !vague) { H = L.map(function (c) { return [c, c.hasChalTteok && c.items.length ? fit(c, true) : null]; }).filter(function (h) { return h[1]; }); loose = H.length > 0; }
       if (x.kind === '이바지大' && !x.parts.length) H = [[L[0], []]];
-      if (H.length !== 1 || !H[0][0]) return fail(x.parts.length ? '구성이 정해진 것과 안 맞아요.' : '들어갈 떡을 못 읽었어요.');
+      if (H.length !== 1 || !H[0][0]) {
+        var ch = L.filter(function (c) { return c.hasChalTteok && !c.items.length; })[0], tot = P.reduce(function (a, p) { return a + (p.qty || 0); }, 0);
+        if (ch && P.length && !vague && !P.some(function (p) { return /모찌|앙금|송편|개떡/.test(p.name); })) {
+          var need = ch.chalTteokSlots.reduce(function (a, k) { return a + k.qty; }, 0);
+          if (tot && tot !== need) return fail(x.kind.replace('세트', '') + ' 찰떡은 ' + need + '개(' + ch.chalTteokSlots[0].qty + '개씩 ' + ch.chalTteokSlots.length + '줄)인데 ' + tot + '개로 적혀 있어요. ' + need + '개가 맞으면 메모를 고쳐서 다시 채우고, 아니면');
+        }
+        return fail(x.parts.length ? '정해진 구성에 없어요. (' + L.map(function (c) { return c.customLabel || c.label; }).join(' / ') + ')' : '들어갈 떡을 못 읽었어요.');
+      }
       var c = H[0][0], chal = H[0][1], base = c.chalBasePrice || SET_DB['덕세트'].baseMocciPrice || 1000, extra = 0;
       if (!ib) chal.forEach(function (i) { extra += Math.max(0, (TTEOK_DB[i.name] ? TTEOK_DB[i.name].unitPrice : 0) - base) * i.qty; });
       var desc = c.items.map(function (i) { return i.name + ' ' + (typeof i.qty === 'string' ? i.qty : i.qty + (i.unit || '개')); }).concat(chal.map(function (i) { return i.name + ' ' + i.qty + '개'; })).join(', '), nm = c.customName || c.setType;
@@ -22707,6 +22715,9 @@ function showToast(msg, type='') {
       if (/픽업|찾으러|찾아가|방문\s*수령/.test(t)) { R.method = '픽업'; t = t.replace(/픽업|찾으러\s*(오심|감|옴)?|찾아가심?|방문\s*수령/g, ' '); }
       else if (/택배/.test(t)) { R.method = '택배'; t = t.replace(/택배(로|발송)?/g, ' '); }
       else if (/배송|배달|퀵/.test(t)) { R.method = '배송'; t = t.replace(/배송|배달|퀵/g, ' '); }
+      // "주소 ○○" 라고 적었거나, 건물 이름으로 끝나는 줄은 번지가 없어도 주소로 봄
+      if (!R.addr && !isP && (m = t.match(/^\s*(?:배송지|배달지|주소|장소)\s*[:：]?\s*(\S.*)$/))) { R.addr = m[1].trim(); return; }
+      if (!R.addr && !isP && !scan(t, D).items.length && !SET_RE.test(t) && t.trim().length < 45 && BLD_RE.test(t.trim())) { R.addr = t.trim(); return; }
       if (!R.addr && (m = t.match(/((?:[가-힣]+(?:시|도|구|군)\s+|대전\s*|세종\s*)*[가-힣\d]+(?:동|로|길|읍|면|리)\s*\d+(?:-\d+)?.*)$/))) { R.addr = m[1].trim(); t = t.replace(m[1], ' '); }
       if (/쿠키상자|떡국\s*(?:선물|실속)|실속\s*세트/.test(t) || t.split(SET_RE).length > 3) { R.ask.push('"' + t.trim() + '" 세트는 떡 종류에서 직접 골라주세요'); return; }
       if (!isP && SET_RE.test(t)) { pend = readSet(t, D); R.items.push(pend); var lo = pend.rest.replace(/[\s,.\/+()~\-:]+/g, ' ').trim(); if (lo.length > 1) R.memo.push(lo); return; }
@@ -22749,7 +22760,7 @@ function showToast(msg, type='') {
     if (!V) R.ask.push('받는 분을 못 찾았어요'); else if (V !== S && (!V.name || !V.phone)) R.ask.push('받는 분 ' + (V.name ? '전화번호' : '이름') + '를 확인해주세요');
     if (!dt) R.ask.push('배송 날짜를 못 찾았어요');
     if (!tm) R.ask.push('시간을 못 찾았어요'); else { if (tm.guess) R.ask.push('시간: ' + tm.v.replace('~', ' ~ ') + ' (오전 오후가 맞는지 봐주세요)'); if (tm.until) R.ask.push('시간에 "까지"라고 적혀 있어요. 확인해주세요'); }
-    if (!fin.length) R.ask.push('떡을 못 읽었어요');
+    if (!fin.length && !R.ask.some(function (a) { return /직접 (?:골라|넣어)주세요|수량이/.test(a); })) R.ask.push('떡을 못 읽었어요');
     if (R.addr) R.ask.push('주소: 아래 "주소 찾기"를 눌러 맞는 주소를 골라주세요'); else if (R.method !== '픽업') R.ask.push('주소가 없어요');
     return R;
   };
@@ -22784,7 +22795,7 @@ function showToast(msg, type='') {
       R.items.forEach(function (i) { tteokItems.push(i); }); renderTteokList();
       if (tteokItems.length) { el('priceProduct').value = tteokItems.reduce(function (s, t) { return s + (t.price || 0); }, 0); calcTotal(); }
     } catch (e) { log('실패', String(e && e.message || e) + ' || 메모: ' + qiMasked()); el('qiResult').innerHTML = '<div class="ts-bad">메모를 읽다가 오류가 났어요. 아래 "잘못 읽었어요"를 눌러주세요.</div>' + bad(); return; }
-    if (!R.items.length && !R.sender && !R.receiver && !R.date) { log('못읽음', '메모: ' + qiMasked()); el('qiResult').innerHTML = '<div class="ts-bad">주문 내용을 찾지 못했어요. 떡 이름과 수량, 날짜를 적어주세요.</div>' + bad(); return; }
+    if (!R.items.length && !R.sender && !R.receiver && !R.date && !R.addr && !R.ask.some(function (x) { return /골라주세요|넣어주세요/.test(x); })) { log('못읽음', '메모: ' + qiMasked()); el('qiResult').innerHTML = '<div class="ts-bad">주문 내용을 찾지 못했어요. 떡 이름과 수량, 날짜를 적어주세요.</div>' + bad(); return; }
     log('채우기', '메모: ' + qiMasked() + ' || 확인: ' + R.ask.filter(function (x) { return !/^주소/.test(x); }).map(hideNo).join(' / '));
     el('qiResult').innerHTML = (R.ask.length ? '<div style="background:#fdf1d3;color:#3a2a05;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.6"><b>확인해주세요</b><br>' + R.ask.map(esc).join('<br>') + '</div>' : '') +
       (curAddr ? '<button type="button" class="ts-btn" style="width:100%;margin-top:8px" onclick="qiAddr()">주소 찾기: ' + esc(curAddr.q) + '</button>' : '') +
@@ -22802,7 +22813,7 @@ function showToast(msg, type='') {
   };
   // 메모의 주소를 검색창에 미리 넣어서 열어줌. 고르면 동/호수까지 이어서 채워짐
   var curAddr = null;
-  function splitAddr(a) { var m = a.match(/^(.*?[가-힣\d](?:동|로|길|읍|면|리)\s*\d+(?:-\d+)?(?:번지)?)\s*(.*)$/); return m ? { q: m[1], rest: m[2].replace(/^[,\s]+/, '') } : { q: a, rest: '' }; }
+  function splitAddr(a) { var m = a.match(/^(.*?[가-힣\d](?:동|로|길|읍|면|리)\s*\d+(?:-\d+)?(?:번지)?)\s*(.*)$/); if (!m) m = a.match(new RegExp('^(.*?(?:'+BLD+'))\\s+(.*)$')); if (!m) m = a.match(/^(.*?\D)\s*((?:\d+\s*(?:층|호|동|관)\s*)+.*)$/); return m ? { q: m[1].trim(), rest: m[2].replace(/^[,\s]+/, '') } : { q: a, rest: '' }; }
   window.qiAddr = function () { if (!curAddr) return; window._addrPrefill = curAddr; openAddrSearch('deliveryAddr1', 'deliveryAddr2'); };
   window.qiToggle = function () { var b = el('qiBox'), on = b.style.display === 'none'; b.style.display = on ? '' : 'none'; if (on) el('qiText').focus(); };
   var h = document.querySelector('#panel-order .form-card h2');
