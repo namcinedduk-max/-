@@ -176,7 +176,7 @@ main.list .panel{display:none}
 <div class="loading" id="loading"></div>
 <header>
   <div class="brand">남씨네 생산·판매 달력 <span class="badge" id="demoBadge" style="display:none">체험 모드</span></div>
-  <div class="tabs"><button id="tCal">📅 달력</button><button id="tAtt">⏰ 출퇴근</button></div>
+  <div class="tabs"><button id="tCal">🍡 생산달력</button><button id="tAtt">⏰ 출퇴근</button></div>
   <div class="hright">
     <button class="btn icon" id="refreshBtn" title="새로고침">⟳</button>
     <div class="user" id="userBox"></div>
@@ -184,7 +184,7 @@ main.list .panel{display:none}
 </header>
 
 <div id="calView">
-  <div class="toolbar" style="padding-bottom:0"><div class="seg"><button id="cProd">🍡 생산달력</button><button id="cHr">👤 인사달력</button></div></div>
+  <div class="toolbar" id="calSub" style="padding-bottom:0"></div>
   <div class="toolbar">
     <button class="btn icon" id="prevBtn" aria-label="이전 달">‹</button>
     <div class="month-title" id="monthTitle"></div>
@@ -263,12 +263,12 @@ const state = {
   cats: [], events: [],
   year: now0.getFullYear(), month: now0.getMonth(),
   selected: todayStr(), view: 'month',
-  mode: 'prod', off: [], offErr: '', hr: false, unmatched: [], hrError: '',  // prod(생산) | hr(인사)
+  off: [], offErr: '', hr: false, unmatched: [], hrError: '',
   hidden: new Set(store.get('cal_hidden', [])),
   editor: store.get('cal_editor', null)  // {name, pin, role}
 };
 const att = {
-  sub: 'my',                       // my | all
+  sub: 'my',                       // my(내 기록) | hr(인사달력) | all(전체 관리)
   myY: now0.getFullYear(), myM: now0.getMonth(),
   myRecords: [], myLoaded: false,
   formDate: todayStr(), draft: null,
@@ -442,8 +442,8 @@ function renderHeader(){
   $('#demoBadge').style.display = DEMO ? '' : 'none';
   $('#tCal').classList.toggle('on', state.tab==='cal');
   $('#tAtt').classList.toggle('on', state.tab==='att');
-  $('#calView').style.display = state.tab==='cal' ? '' : 'none';
-  $('#attView').style.display = state.tab==='att' ? '' : 'none';
+  $('#calView').style.display = calShown() ? '' : 'none';
+  $('#attView').style.display = calShown() ? 'none' : '';
   $('#userBox').innerHTML = state.editor
     ? `<span>👤 ${esc(state.editor.name)} <small>(${ROLE_LABEL[state.editor.role]||''})</small></span><button class="btn small" id="settingsBtn">⚙ 설정</button><button class="btn small" id="logoutBtn">로그아웃</button>`
     : `<button class="btn" id="loginBtn">🔒 로그인</button>`;
@@ -461,7 +461,8 @@ function setTab(t){
 /* ===== 달력 ===== */
 // 인사달력: 직원에게는 이름만, 관리자에게는 구분까지 서버가 내려줌
 const OFF_COLOR={'쉼':'#7A869C','휴무':'#7A869C','대체휴무':'#8E4EC6','연차':'#2F8F5B'};
-const isHr = () => state.mode==='hr';
+const isHr = () => state.tab==='att' && att.sub==='hr' && loggedIn(); // 출퇴근 탭 안의 인사달력
+const calShown = () => state.tab==='cal' || isHr();
 const offOn = ds => state.off.filter(o=>o.date===ds);
 function takeOff(res){ state.off=res.days||[]; state.hr=!!res.hr; state.unmatched=res.unmatched||[]; state.hrError=res.hrError||''; }
 function hrNote(){
@@ -477,7 +478,7 @@ async function loadOff(){
     if(!state.editor || state.editor.pin!==who) return; // 그 사이 로그아웃·다른 사람 로그인
     state.offErr=res.ok?'':'쉬는 사람을 불러오지 못했어요'; if(res.ok) takeOff(res);
   }catch(e){ state.offErr='쉬는 사람을 불러오지 못했어요'; }
-  if(state.tab==='cal' && !$('#overlay').classList.contains('show')) renderCal();
+  if(calShown() && !$('#overlay').classList.contains('show')) renderCal();
 }
 const catById = id => OFF_COLOR[id] ? {id,name:id,color:OFF_COLOR[id],order:0} : state.cats.find(c=>c.id===id);
 function visibleEvents(){ if(isHr()) return state.off.map(o=>({id:'',date:o.date,time:'',categoryId:o.type||'쉼',title:o.name})); return state.events.filter(e => catById(e.categoryId) && !state.hidden.has(e.categoryId)); }
@@ -496,7 +497,7 @@ function groupByDate(){
 }
 function renderCal(){
   renderHeader();
-  $('#cProd').classList.toggle('on',!isHr()); $('#cHr').classList.toggle('on',isHr());
+  $('#calSub').innerHTML = isHr()?subSegHtml():''; $('#calSub').style.display = isHr()?'':'none';
   $('#monthTitle').textContent = state.view==='month' ? `${state.year}년 ${state.month+1}월` : (isHr()?'다가오는 휴무':'다가오는 일정');
   ['prevBtn','nextBtn'].forEach(id => $('#'+id).style.visibility = state.view==='month' ? 'visible' : 'hidden');
   $('#vMonth').classList.toggle('on', state.view==='month');
@@ -579,6 +580,7 @@ function loadDraft(){
 }
 async function loadAtt(){
   if(!loggedIn()){ renderAtt(); return; }
+  if(isHr()) return loadOff();
   if(att.sub==='all' && isAdmin()) return loadAllAtt();
   return loadMyAtt();
 }
@@ -623,6 +625,10 @@ async function loadAllAtt(again){
     att.users=r2.users||[]; att.allLoaded=true; if(state.tab==='att') renderAtt(); }
 }
 
+function subSegHtml(){
+  const b=(id,k,t)=>`<button id="${id}" class="${att.sub===k?'on':''}">${t}</button>`;
+  return `<div class="seg" style="display:inline-flex">${b('sMy','my','내 기록')}${b('sHr','hr','인사달력')}${isAdmin()?b('sAll','all','전체 관리'):''}</div>`;
+}
 function renderAtt(){
   renderHeader();
   const v=$('#attView');
@@ -633,7 +639,9 @@ function renderAtt(){
       ${DEMO?'<div class="hint">체험 모드 PIN: 사장님 0000 · 김팀장 2222 · 이직원 1111</div>':''}</div></div>`;
     return;
   }
-  const subSeg = isAdmin() ? `<div class="seg" style="margin-bottom:12px;display:inline-flex"><button id="sMy" class="${att.sub==='my'?'on':''}">내 기록</button><button id="sAll" class="${att.sub==='all'?'on':''}">전체 관리</button></div>` : '';
+  if(isHr()){ v.innerHTML=''; renderCal(); return; }
+  $('#calSub').innerHTML='';
+  const subSeg = `<div style="margin-bottom:12px">${subSegHtml()}</div>`;
   if(att.sub==='all' && isAdmin()){ v.innerHTML=`<div class="att wide">${subSeg}${allHtml()}</div>`; return; }
   if(!att.draft) loadDraft(); // 기록을 아직 못 받아도 출근·퇴근 버튼은 바로 쓸 수 있게
   v.innerHTML=`<div class="att">${subSeg}${formHtml()}${att.myLoaded?myMonthHtml():'<div class="card"><div class="empty">내 기록 불러오는 중…</div></div>'}</div>`;
@@ -798,13 +806,13 @@ function allHtml(){
   const list=allFiltered();
   let groups='';
   if(att.group==='date'){
-    groups=[...new Set(list.map(r=>r.date))].sort().reverse().map(d=>{
+    groups=[...new Set(list.map(r=>r.date))].sort().map(d=>{
       const rs=list.filter(r=>r.date===d), ot=rs.filter(r=>r.overtime).length;
-      return attGroup('d:'+d, fmtDateKo(d), `${rs.filter(r=>r.in).length}명 출근${ot?` · 연장 ${ot}명`:''}${rs.some(isOffRec)?` · 쉼 ${rs.filter(isOffRec).length}명`:''}`, rs, rs.map(r=>attLine(r,esc(r.name))).join(''));
+      return attGroup('d:'+d, fmtDateKo(d)+(d===todayStr()?' <span style="color:var(--accent);font-size:12px">오늘</span>':''), `${rs.filter(r=>r.in).length}명 출근${ot?` · 연장 ${ot}명`:''}${rs.some(isOffRec)?` · 쉼 ${rs.filter(isOffRec).length}명`:''}`, rs, rs.map(r=>attLine(r,esc(r.name))).join(''));
     }).join('');
   } else {
     groups=shown.map(n=>{
-      const rs=list.filter(r=>r.name===n).reverse(), s=sumRecords(rs);
+      const rs=list.filter(r=>r.name===n), s=sumRecords(rs);
       const sub=rs.length?`출근 ${s.days}일 · 근무 ${fmtMin(s.work)}${s.ot?` · 연장 ${fmtMin(s.ot)}`:''}${offCount(rs)}`:'기록 없음';
       return attGroup('n:'+n, esc(n), sub, rs, rs.length?rs.map(r=>attLine(r,`${+r.date.slice(8)}일 (${DOW[parseYmd(r.date).getDay()]})`)).join(''):'<div class="empty">이번 달 기록이 없어요</div>');
     }).join('');
@@ -1166,6 +1174,7 @@ document.addEventListener('click', async e=>{
   }
   // 출퇴근 — 내 기록
   if(t.closest('#sMy')){ att.sub='my'; renderAtt(); loadMyAtt(); return; }
+  if(t.closest('#sHr')){ att.sub='hr'; renderAtt(); loadOff(); return; }
   if(t.closest('#sAll')){ att.sub='all'; renderAtt(); loadAllAtt(); return; }
   if(t.closest('#punchIn')){ await doPunch('in'); return; }
   if(t.closest('#punchOut')){ await doPunch('out'); return; }
@@ -1215,8 +1224,6 @@ $('#tAtt').onclick=()=>setTab('att');
 $('#prevBtn').onclick=()=>{ state.month--; if(state.month<0){state.month=11; state.year--;} renderCal(); loadOff(); };
 $('#nextBtn').onclick=()=>{ state.month++; if(state.month>11){state.month=0; state.year++;} renderCal(); loadOff(); };
 $('#todayBtn').onclick=()=>{ const t=new Date(); state.year=t.getFullYear(); state.month=t.getMonth(); state.selected=todayStr(); renderCal(); loadOff(); };
-$('#cProd').onclick=()=>{ state.mode='prod'; renderCal(); };
-$('#cHr').onclick=()=>{ state.mode='hr'; renderCal(); loadOff(); };
 $('#vMonth').onclick=()=>{ state.view='month'; renderCal(); };
 $('#vList').onclick=()=>{ state.view='list'; renderCal(); };
 $('#refreshBtn').onclick=()=>{ if(state.tab==='cal'){ refresh(false); loadOff(); } else loadAtt(); };
