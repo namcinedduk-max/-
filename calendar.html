@@ -128,6 +128,22 @@ main.list .panel{display:none}
 .login-card p{color:var(--sub);margin:0 0 16px;line-height:1.6}
 .adminbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .adminbar select{border:1px solid var(--line);border-radius:8px;padding:7px 8px;background:#fff}
+.agroup{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;overflow:hidden}
+.ahead{width:100%;border:0;background:#fff;color:var(--ink);display:flex;align-items:center;gap:8px;padding:12px;text-align:left;cursor:pointer}
+.ahead[aria-expanded=true]{background:#f8f5ef}
+.ah-t{flex:1;min-width:0}.ah-t b{display:block;font-size:15px}.ah-t small{font-size:12.5px;color:var(--sub)}
+.arr{font-size:11px;color:var(--sub)}
+.aline{width:100%;border:0;border-top:1px solid #f0ece4;background:#fff;color:var(--ink);display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 12px;text-align:left;cursor:pointer}
+.aline:hover{background:#fcfbf8}
+.al-l{overflow-wrap:anywhere}.al-m small{display:block;font-size:12px;color:#666;margin-top:2px;overflow-wrap:anywhere}
+.al-r{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.wk{font-size:13px}
+.tag-ot,.tag-miss{font-size:11.5px;padding:2px 7px;border-radius:8px;white-space:nowrap}
+.tag-ot{background:#fff3cd;color:#7a5c00}.tag-miss{background:#fdecea;color:#c62828}
+.tag-off{font-size:11.5px;padding:2px 7px;border-radius:8px;white-space:nowrap;background:#e8eefb;color:#2a4f9e}
+.tag-chk{font-size:11.5px;padding:2px 7px;border-radius:8px;white-space:nowrap;border:1px solid #e0b4b0;color:#a33a32;background:#fff}
+.agroup .al-r{gap:3px}
+.offbar{background:#eef1f7;color:#38445c;border-radius:8px;padding:8px 11px;font-size:13px;margin-bottom:10px}
+.offrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px}
 /* 공통 */
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
 .overlay.show{display:flex}
@@ -168,6 +184,7 @@ main.list .panel{display:none}
 </header>
 
 <div id="calView">
+  <div class="toolbar" style="padding-bottom:0"><div class="seg"><button id="cProd">🍡 생산달력</button><button id="cHr">👤 인사달력</button></div></div>
   <div class="toolbar">
     <button class="btn icon" id="prevBtn" aria-label="이전 달">‹</button>
     <div class="month-title" id="monthTitle"></div>
@@ -246,6 +263,7 @@ const state = {
   cats: [], events: [],
   year: now0.getFullYear(), month: now0.getMonth(),
   selected: todayStr(), view: 'month',
+  mode: 'prod', off: [], offErr: '', hr: false, unmatched: [], hrError: '',  // prod(생산) | hr(인사)
   hidden: new Set(store.get('cal_hidden', [])),
   editor: store.get('cal_editor', null)  // {name, pin, role}
 };
@@ -255,7 +273,7 @@ const att = {
   myRecords: [], myLoaded: false,
   formDate: todayStr(), draft: null,
   allY: now0.getFullYear(), allM: now0.getMonth(),
-  allRecords: [], users: [], filter: '', allLoaded: false,
+  allRecords: [], users: [], filter: '', allLoaded: false, group: 'name', open: new Set(),
   lastToday: todayStr(), dirty: false, busy: false
 };
 const loggedIn = () => !!state.editor;
@@ -356,6 +374,7 @@ const demo = {
         return done({ok:true, record:{...r}});
       }
       case 'myAttendance': return {ok:true, name:me.name, role:me.role, records:d.att.filter(r=>r.name===me.name && (!p.from||r.date>=p.from) && (!p.to||r.date<=p.to)).map(r=>({...r}))};
+      case 'offDays': return {ok:true, days:d.att.filter(r=>(!p.from||r.date>=p.from)&&(!p.to||r.date<=p.to)&&isOffRec(r)).map(r=>{ const k=splitMemo(r.memo); return admin?{date:r.date,name:r.name,type:k.type,compFor:k.compFor}:{date:r.date,name:r.name}; })};
       case 'allAttendance': return {ok:true, records:d.att.filter(r=>(!p.from||r.date>=p.from) && (!p.to||r.date<=p.to)).map(r=>({...r}))};
       case 'saveAttendance': {
         const r=p.record||{}, name=admin && r.name ? String(r.name).trim() : me.name;
@@ -436,12 +455,32 @@ function render(){
 function setTab(t){
   state.tab=t; render();
   if(t==='att') loadAtt();
-  if(t==='cal') refresh(true);
+  if(t==='cal'){ refresh(true); loadOff(); }
 }
 
 /* ===== 달력 ===== */
-const catById = id => state.cats.find(c=>c.id===id);
-function visibleEvents(){ return state.events.filter(e => catById(e.categoryId) && !state.hidden.has(e.categoryId)); }
+// 인사달력: 직원에게는 이름만, 관리자에게는 구분까지 서버가 내려줌
+const OFF_COLOR={'쉼':'#7A869C','휴무':'#7A869C','대체휴무':'#8E4EC6','연차':'#2F8F5B'};
+const isHr = () => state.mode==='hr';
+const offOn = ds => state.off.filter(o=>o.date===ds);
+function takeOff(res){ state.off=res.days||[]; state.hr=!!res.hr; state.unmatched=res.unmatched||[]; state.hrError=res.hrError||''; }
+function hrNote(){
+  if(!isAdmin()) return '';
+  const m=state.hrError || (state.unmatched.length?`인사앱과 이름이 달라서 안 보이는 직원: ${state.unmatched.join(', ')}. ⚙ 설정에서 이름을 인사앱과 똑같이 맞춰 주세요.`:'');
+  return m?`<div class="offbar" style="background:#fdecea;color:#a33a32;margin-top:12px">${esc(m)}</div>`:'';
+}
+async function loadOff(){
+  if(!loggedIn()){ state.off=[]; return; }
+  const who=state.editor.pin, last=ymd(new Date(state.year,state.month+1,7)), far=addDays(todayStr(),60), first=ymd(new Date(state.year,state.month,-6)), t=todayStr();
+  try{
+    const res=await apiPost({action:'offDays', pin:who, from:first<t?first:t, to:last>far?last:far});
+    if(!state.editor || state.editor.pin!==who) return; // 그 사이 로그아웃·다른 사람 로그인
+    state.offErr=res.ok?'':'쉬는 사람을 불러오지 못했어요'; if(res.ok) takeOff(res);
+  }catch(e){ state.offErr='쉬는 사람을 불러오지 못했어요'; }
+  if(state.tab==='cal' && !$('#overlay').classList.contains('show')) renderCal();
+}
+const catById = id => OFF_COLOR[id] ? {id,name:id,color:OFF_COLOR[id],order:0} : state.cats.find(c=>c.id===id);
+function visibleEvents(){ if(isHr()) return state.off.map(o=>({id:'',date:o.date,time:'',categoryId:o.type||'쉼',title:o.name})); return state.events.filter(e => catById(e.categoryId) && !state.hidden.has(e.categoryId)); }
 function sortEvents(list){
   return list.sort((a,b)=>{
     const ta=a.time||'', tb=b.time||'';
@@ -457,7 +496,8 @@ function groupByDate(){
 }
 function renderCal(){
   renderHeader();
-  $('#monthTitle').textContent = state.view==='month' ? `${state.year}년 ${state.month+1}월` : '다가오는 일정';
+  $('#cProd').classList.toggle('on',!isHr()); $('#cHr').classList.toggle('on',isHr());
+  $('#monthTitle').textContent = state.view==='month' ? `${state.year}년 ${state.month+1}월` : (isHr()?'다가오는 휴무':'다가오는 일정');
   ['prevBtn','nextBtn'].forEach(id => $('#'+id).style.visibility = state.view==='month' ? 'visible' : 'hidden');
   $('#vMonth').classList.toggle('on', state.view==='month');
   $('#vList').classList.toggle('on', state.view==='list');
@@ -466,6 +506,7 @@ function renderCal(){
   else { $('#main').classList.add('list'); renderList(); }
 }
 function renderChips(){
+  if(isHr()){ $('#chips').innerHTML = isAdmin() ? OFF_TYPES.map(t=>`<span class="chip" style="cursor:default"><span class="dot" style="background:${OFF_COLOR[t]}"></span>${t}</span>`).join('') : ''; return; }
   let h = state.cats.map(c => `<span class="chip ${state.hidden.has(c.id)?'off':''}" data-cat="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('');
   if(canEdit()) h += `<span class="chip manage" id="manageCats">⚙ 카테고리 관리</span>`;
   $('#chips').innerHTML = h;
@@ -497,12 +538,28 @@ function evCardHtml(e){
     ${e.updatedBy?`<div class="ev-by">${esc(e.updatedBy)} · ${esc(e.updatedAt)}</div>`:''}
   </div>`;
 }
+function hrEmpty(msg){
+  if(!loggedIn()) return '<div class="empty">로그인하면 쉬는 사람이 보여요<br><br><button class="btn primary" id="loginBtn2">🔒 내 PIN으로 로그인</button></div>';
+  return `<div class="empty">${esc(state.offErr||msg)}</div>`;
+}
+function offRowHtml(o){ return `<div class="offrow"><b>${esc(o.name)}</b><span class="tag-off">${esc(o.type?offLabel(o):'쉼')}</span>${o.warn?'<span class="tag-chk">인사앱에 없음</span>':''}</div>`; }
 function renderDay(){
+  const offs=offOn(state.selected);
+  if(isHr()){
+    $('#panel').innerHTML=`<div class="panel-head"><h3>${fmtDateKo(state.selected)}</h3>${offs.length?`<span class="tag-off">${offs.length}명 쉼</span>`:''}</div>${offs.length?offs.map(offRowHtml).join(''):hrEmpty('쉬는 사람이 없어요')}${hrNote()}`;
+    return;
+  }
   const evs=groupByDate()[state.selected]||[];
   $('#panel').innerHTML=`<div class="panel-head"><h3>${fmtDateKo(state.selected)}</h3>${canEdit()?'<button class="btn primary small" id="addBtn">+ 일정 추가</button>':''}</div>
+    ${offs.length?`<div class="offbar">쉬는 사람 ${offs.length}명 · ${offs.map(o=>esc(o.name)).join(', ')}</div>`:''}
     ${evs.length?evs.map(evCardHtml).join(''):'<div class="empty">일정이 없어요</div>'}`;
 }
 function renderList(){
+  if(isHr()){
+    const t=todayStr(), ds=[...new Set(state.off.map(o=>o.date))].filter(d=>d>=t&&d<=addDays(t,60)).sort();
+    $('#cal').innerHTML='<div class="list-wrap">'+(ds.length?ds.map(d=>`<div class="list-date ${d===t?'today-row':''}">${fmtDateKo(d)}</div>`+offOn(d).map(offRowHtml).join('')).join(''):hrEmpty('앞으로 60일 동안 휴무가 없어요'))+'</div>';
+    return;
+  }
   const g=groupByDate(), today=todayStr(), endStr=addDays(today,60);
   const dates=Object.keys(g).filter(d=>d>=today && d<=endStr).sort();
   let h=`<div class="list-wrap">`;
@@ -513,11 +570,12 @@ function renderList(){
 }
 
 /* ===== 출퇴근 ===== */
-function blankDraft(date){ return {date, in:'', out:'', lunchMin:'60', overtime:'', overtimeMin:'', memo:''}; }
+function blankDraft(date){ return {date, in:'', out:'', lunchMin:'60', overtime:'', overtimeMin:'', memo:'', type:'', compFor:''}; }
 function myRecord(date){ return att.myRecords.find(r=>r.date===date); }
 function loadDraft(){
   const r=myRecord(att.formDate);
-  att.draft = r ? {date:r.date, in:r.in, out:r.out, lunchMin:r.lunchMin, overtime:r.overtime, overtimeMin:r.overtimeMin==='0'?'':r.overtimeMin, memo:r.memo, id:r.id} : blankDraft(att.formDate);
+  const k=r?splitMemo(r.memo):null;
+  att.draft = r ? {type:k.type, compFor:k.compFor, date:r.date, in:r.in, out:r.out, lunchMin:r.lunchMin, overtime:r.overtime, overtimeMin:r.overtimeMin==='0'?'':r.overtimeMin, memo:k.text, id:r.id} : blankDraft(att.formDate);
 }
 async function loadAtt(){
   if(!loggedIn()){ renderAtt(); return; }
@@ -554,8 +612,14 @@ async function loadMyAtt(){
 }
 async function loadAllAtt(){
   const from=ymd(new Date(att.allY,att.allM,1)), to=ymd(new Date(att.allY,att.allM+1,0));
-  const [r1,r2]=await Promise.all([editorPost('allAttendance',{from,to}), editorPost('listUsers',{})]);
-  if(r1 && r2){ att.allRecords=r1.records||[]; att.users=r2.users||[]; att.allLoaded=true; if(state.tab==='att') renderAtt(); }
+  const pin=state.editor&&state.editor.pin;
+  const [r1,r2,r3]=await Promise.all([editorPost('allAttendance',{from,to}), editorPost('listUsers',{}), apiPost({action:'offDays',pin,from,to}).catch(()=>null)]);
+  if(from!==ymd(new Date(att.allY,att.allM,1)) || !state.editor || state.editor.pin!==pin) return; // 그 사이 다른 달로 넘김
+  if(r1 && r2){ att.allRecords=r1.records||[];
+    att.hr=!!(r3&&r3.ok&&r3.hr); att.hrError=(r3&&r3.hrError)||'';
+    if(att.hr){ const has=new Set(att.allRecords.map(r=>r.date+'|'+r.name)); // 인사앱 휴무: 기록이 없는 날만 채워서 보여 줌 (시트에는 저장 안 함)
+      (r3.days||[]).forEach(d=>{ if(!has.has(d.date+'|'+d.name)) att.allRecords.push({id:'hr|'+d.date+'|'+d.name,hr:true,date:d.date,name:d.name,in:'',out:'',lunchMin:'0',overtime:'',overtimeMin:'0',memo:packMemo(d.type,d.compFor,''),workMin:'',updatedBy:'인사앱',updatedAt:''}); }); }
+    att.users=r2.users||[]; att.allLoaded=true; if(state.tab==='att') renderAtt(); }
 }
 
 function renderAtt(){
@@ -589,6 +653,10 @@ function formHtml(){
       <button class="btn icon" id="dNext" ${att.formDate>=t?'disabled':''}>›</button>
     </div>
     ${isToday?`<div class="bigbtns">${inBtn}${outBtn}</div>`:''}
+    <div class="field"><label>이날은</label><div class="pills">${typePills(d.type||'','data-dtype')}</div></div>
+    ${d.type==='대체휴무'?`<div class="field"><label>어느 날 일한 대신 쉬나요? (모르면 비워 두세요)</label><input type="date" id="aComp" value="${esc(d.compFor)}"></div>`:''}
+    ${d.type&&(d.in||d.out)?`<div class="hint" style="margin:0 0 10px">${esc(d.type)}인데 출퇴근 시간이 있어서 「${esc(d.type)}일 근무」로 기록돼요. 쉬었다면 시간을 지워 주세요.</div>`:''}
+    <div style="${d.type&&!d.in&&!d.out?'display:none':''}">
     <div class="row2">
       <div class="field"><label>출근 시간</label><input type="time" id="aIn" value="${esc(d.in)}"></div>
       <div class="field"><label>퇴근 시간</label><input type="time" id="aOut" value="${esc(d.out)}"></div>
@@ -601,6 +669,7 @@ function formHtml(){
     </div>
     <label class="check"><input type="checkbox" id="aOt" ${d.overtime?'checked':''}> 연장근무 했어요</label>
     <div class="field" id="otWrap" style="${d.overtime?'':'display:none'}"><label>연장 시간 (분)</label><input type="number" id="aOtMin" min="0" max="1440" placeholder="예) 60" value="${esc(d.overtimeMin)}"></div>
+    </div>
     <div class="field"><label>메모 (연장 사유, 한 일 등)</label><textarea id="aMemo" placeholder="예) 명절 주문 포장으로 1시간 연장">${esc(d.memo)}</textarea></div>
     <div class="worksum"><span>이날 근무시간</span><b id="workSum">-</b></div>
     <div class="actions" style="margin-top:0">
@@ -614,21 +683,22 @@ function readForm(){
   const d=att.draft;
   d.in=$('#aIn').value; d.out=$('#aOut').value;
   const lv=$('#aLunch').value; if(lv!=='') d.lunchMin=lv;
-  d.overtime=$('#aOt').checked?'Y':''; d.overtimeMin=$('#aOtMin').value; d.memo=$('#aMemo').value;
+  d.overtime=$('#aOt').checked?'Y':''; d.overtimeMin=$('#aOtMin').value; d.memo=$('#aMemo').value; if($('#aComp')) d.compFor=$('#aComp').value;
   return d;
 }
 function updateWorkSum(){
   const el=$('#workSum'); if(!el) return;
   const d=readForm(), w=calcWork(d.in,d.out,d.lunchMin);
-  let txt = w==='' ? (d.in ? '퇴근 전' : '-') : fmtMin(w);
+  let txt = w==='' ? (d.in ? '퇴근 전' : (d.type||'-')) : fmtMin(w);
   if(w!=='' && d.out && d.in && toMin(d.out)<toMin(d.in)) txt+=' (자정 넘김)';
   if(d.overtime && +d.overtimeMin) txt+=` · 연장 ${fmtMin(+d.overtimeMin)}`;
   el.textContent=txt;
 }
 async function saveDraft(msg){
   const d=readForm();
+  if(d.type && !d.in && !d.out){ d.overtime=''; d.overtimeMin=''; d.lunchMin='60'; }
   if(d.overtime && !(+d.overtimeMin)){ toast('연장 시간을 분 단위로 적어 주세요'); return; }
-  const res=await editorPost('saveAttendance',{record:{date:att.formDate, in:d.in, out:d.out, lunchMin:d.lunchMin, overtime:d.overtime, overtimeMin:d.overtimeMin, memo:d.memo}});
+  const res=await editorPost('saveAttendance',{record:{date:att.formDate, in:d.in, out:d.out, lunchMin:d.lunchMin, overtime:d.overtime, overtimeMin:d.overtimeMin, memo:packMemo(d.type,d.compFor,d.memo)}});
   if(res){ toast(msg||'저장했어요'); att.dirty=false; mergeRecord(res.record); loadDraft(); renderAtt(); }
 }
 
@@ -667,11 +737,11 @@ function myMonthHtml(){
       <div class="stat">연장<b>${s.otDays?fmtMin(s.ot)+` (${s.otDays}일)`:'없음'}</b></div>
     </div>
     ${list.length?`<div class="scroll"><table class="recs"><thead><tr><th>날짜</th><th>출근</th><th>퇴근</th><th class="num">점심</th><th class="num">근무</th><th>메모</th></tr></thead><tbody>
-      ${list.map(r=>{ const ok=withinEditDays(r.date); return `<tr class="click ${ok?'':'locked-row'}" data-mydate="${esc(r.date)}">
+      ${list.map(r=>{ const ok=withinEditDays(r.date), k=splitMemo(r.memo), off=isOffRec(r); return `<tr class="click ${ok?'':'locked-row'}" data-mydate="${esc(r.date)}">
         <td style="white-space:nowrap">${fmtShort(r.date)}${ok?'':' <span class="locked" title="관리자만 수정">🔒</span>'}</td>
-        <td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td><td class="num">${esc(r.lunchMin||0)}분</td>
-        <td class="num">${fmtMin(r.workMin)}${r.overtime?` <span class="ot">연장 ${fmtMin(+r.overtimeMin||0)}</span>`:''}</td>
-        <td class="memo">${esc(r.memo)}</td></tr>`; }).join('')}
+        ${off?`<td colspan="4"><span class="tag-off">${esc(offLabel(k))}</span></td>`:`<td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td><td class="num">${esc(r.lunchMin||0)}분</td>
+        <td class="num">${fmtMin(r.workMin)}${r.overtime?` <span class="ot">연장 ${fmtMin(+r.overtimeMin||0)}</span>`:''}${k.type?` <span class="tag-off">${esc(k.type)}일 근무</span>`:''}</td>`}
+        <td class="memo">${esc(k.text)}</td></tr>`; }).join('')}
     </tbody></table></div>`:'<div class="empty">이번 달 기록이 없어요</div>'}
   </div>`;
 }
@@ -679,42 +749,91 @@ function myMonthHtml(){
 function allFiltered(){
   return att.allRecords.filter(r=>!att.filter || r.name===att.filter).sort((a,b)=> a.date===b.date ? (a.name<b.name?-1:1) : (a.date<b.date?-1:1));
 }
+/* 휴무 구분은 메모 맨 앞에 [휴무] / [대체휴무 2026-12-25 근무분] / [연차] 형태로 저장 (서버·시트 수정 없이 쓰기 위함) */
+const OFF_TYPES=['휴무','대체휴무','연차'];
+const DAY_MIN=480, OT_GAP=10; // 하루 8시간, 10분 미만 차이는 무시
+function splitMemo(m){
+  const x=/^\[(휴무|대체휴무|연차)(?: (\d{4}-\d{2}-\d{2}) 근무분)?\]\s*([\s\S]*)$/.exec(String(m||''));
+  return x ? {type:x[1], compFor:x[2]||'', text:x[3]} : {type:'', compFor:'', text:String(m||'')};
+}
+function packMemo(type,compFor,text){
+  text=String(text||'').trim();
+  return type ? `[${type}${type==='대체휴무'&&compFor?` ${compFor} 근무분`:''}] ${text}`.trim() : text;
+}
+const mdOf = s => `${+s.slice(5,7)}/${+s.slice(8,10)}`;
+const offLabel = k => k.type+(k.compFor?` (${mdOf(k.compFor)} 근무분)`:'');
+const isOffRec = r => !!splitMemo(r.memo).type && !r.in && !r.out;
+const isOffWork = r => !!splitMemo(r.memo).type && !!(r.in||r.out); // 쉬는 날 나와서 일함
+// 직원이 적은 연장과 8시간 초과분이 다르면 계산값(분), 같으면 null
+function otCheck(r){
+  if(!r.in||!r.out||splitMemo(r.memo).type) return null;
+  const calc=Math.max(0,(+r.workMin||0)-DAY_MIN), typed=r.overtime?(+r.overtimeMin||0):0;
+  return Math.abs(calc-typed)>=OT_GAP ? calc : null;
+}
+function typePills(cur,attr){ return ['',...OFF_TYPES].map(t=>`<button type="button" class="pill ${cur===t?'on':''}" ${attr}="${t}">${t||'근무'}</button>`).join(''); }
+const isMissing = r => r.date<todayStr() && (!r.in !== !r.out);
+function attLine(r,label){
+  const k=splitMemo(r.memo), off=isOffRec(r), chk=otCheck(r);
+  const mid=off?`<span class="tag-off">${esc(offLabel(k))}</span>`:`${esc(r.in||'--:--')} ~ ${esc(r.out||'--:--')}`;
+  let right='';
+  if(!off){
+    right=isMissing(r)?`<span class="tag-miss">${r.in?'퇴근':'출근'} 누락</span>`:`<span class="wk">${fmtMin(r.workMin)}</span>`;
+    if(r.overtime) right+=`<span class="tag-ot">연장 ${fmtMin(+r.overtimeMin||0)}</span>`;
+    if(k.type) right+=`<span class="tag-off">${esc(k.type)}일 근무</span>`;
+    if(chk!==null) right+=`<span class="tag-chk">초과 ${fmtMin(chk)} 확인</span>`;
+  }
+  return `<button class="aline" data-attid="${esc(r.id)}"><span class="al-l">${label}</span><span class="al-m">${mid}${k.text?`<small>${esc(k.text)}</small>`:''}</span><span class="al-r">${right}</span></button>`;
+}
+function offCount(rs){ return OFF_TYPES.map(t=>{ const n=rs.filter(r=>isOffRec(r)&&splitMemo(r.memo).type===t).length; return n?` · ${t} ${n}일`:''; }).join(''); }
+function attGroup(key,title,sub,rs,rows){
+  const miss=rs.filter(isMissing).length, chk=rs.filter(r=>otCheck(r)!==null).length;
+  const open=att.open.has(key);
+  return `<div class="agroup"><button class="ahead" data-group="${esc(key)}" aria-expanded="${open}"><span class="ah-t"><b>${title}</b><small>${sub}</small></span>${miss?`<span class="tag-miss">누락 ${miss}</span>`:''}${chk?`<span class="tag-chk">확인 ${chk}</span>`:''}<span class="arr">${open?'▲':'▼'}</span></button>${open?`<div>${rows}</div>`:''}</div>`;
+}
 function allHtml(){
   if(!att.allLoaded) return `<div class="card"><div class="empty">불러오는 중…</div></div>`;
   const names=[...new Set([...att.users.map(u=>u.name), ...att.allRecords.map(r=>r.name)])];
-  const summary=names.map(n=>({name:n, ...sumRecords(att.allRecords.filter(r=>r.name===n))}));
+  const shown=names.filter(n=>!att.filter||n===att.filter);
   const list=allFiltered();
+  let groups='';
+  if(att.group==='date'){
+    groups=[...new Set(list.map(r=>r.date))].sort().reverse().map(d=>{
+      const rs=list.filter(r=>r.date===d), ot=rs.filter(r=>r.overtime).length;
+      return attGroup('d:'+d, fmtDateKo(d), `${rs.filter(r=>r.in).length}명 출근${ot?` · 연장 ${ot}명`:''}${rs.some(isOffRec)?` · 쉼 ${rs.filter(isOffRec).length}명`:''}`, rs, rs.map(r=>attLine(r,esc(r.name))).join(''));
+    }).join('');
+  } else {
+    groups=shown.map(n=>{
+      const rs=list.filter(r=>r.name===n).reverse(), s=sumRecords(rs);
+      const sub=rs.length?`출근 ${s.days}일 · 근무 ${fmtMin(s.work)}${s.ot?` · 연장 ${fmtMin(s.ot)}`:''}${offCount(rs)}`:'기록 없음';
+      return attGroup('n:'+n, esc(n), sub, rs, rs.length?rs.map(r=>attLine(r,`${+r.date.slice(8)}일 (${DOW[parseYmd(r.date).getDay()]})`)).join(''):'<div class="empty">이번 달 기록이 없어요</div>');
+    }).join('');
+  }
   return `<div class="card">
     <div class="adminbar">
       <button class="btn icon" id="aPrevM">‹</button><b style="min-width:100px;text-align:center">${att.allY}년 ${att.allM+1}월</b><button class="btn icon" id="aNextM">›</button>
       <select id="aFilter"><option value="">전체 직원</option>${names.map(n=>`<option ${att.filter===n?'selected':''}>${esc(n)}</option>`).join('')}</select>
       <span style="flex:1"></span>
-      <button class="btn" id="aCsv">⬇ 엑셀(CSV)</button>
+      <button class="btn" id="aCsv">⬇ 엑셀</button>
+      ${att.hr?'':'<button class="btn" id="aOffBulk">휴무 넣기</button>'}
       <button class="btn primary" id="aAdd">+ 기록 추가</button>
     </div>
-    <h3>직원별 합계</h3>
-    <div class="scroll"><table class="recs"><thead><tr><th>이름</th><th class="num">출근일</th><th class="num">총 근무</th><th class="num">연장</th><th class="num">연장일</th></tr></thead><tbody>
-      ${summary.map(s=>`<tr class="click" data-filter="${esc(s.name)}"><td>${esc(s.name)}</td><td class="num">${s.days}일</td><td class="num">${fmtMin(s.work)}</td><td class="num">${s.ot?fmtMin(s.ot):'-'}</td><td class="num">${s.otDays}일</td></tr>`).join('')}
-    </tbody></table></div>
-  </div>
-  <div class="card">
-    <h3>${att.filter?esc(att.filter)+' 님 ':''}상세 기록 <small style="font-weight:400;color:var(--sub);font-size:12px">행을 누르면 수정해요</small></h3>
-    ${list.length?`<div class="scroll"><table class="recs"><thead><tr><th>날짜</th><th>이름</th><th>출근</th><th>퇴근</th><th class="num">점심</th><th class="num">근무</th><th>메모</th><th>수정</th></tr></thead><tbody>
-      ${list.map(r=>`<tr class="click" data-attid="${esc(r.id)}"><td style="white-space:nowrap">${fmtShort(r.date)}</td><td style="white-space:nowrap">${esc(r.name)}</td>
-        <td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td><td class="num">${esc(r.lunchMin||0)}분</td>
-        <td class="num">${fmtMin(r.workMin)}${r.overtime?` <span class="ot">연장 ${fmtMin(+r.overtimeMin||0)}</span>`:''}</td>
-        <td class="memo">${esc(r.memo)}</td><td style="font-size:11px;color:#aaa;white-space:nowrap">${esc(r.updatedBy)}<br>${esc((r.updatedAt||'').slice(5))}</td></tr>`).join('')}
-    </tbody></table></div>`:'<div class="empty">기록이 없어요</div>'}
+    <div class="seg" style="display:inline-flex"><button data-gmode="name" class="${att.group==='date'?'':'on'}">직원별</button><button data-gmode="date" class="${att.group==='date'?'on':''}">날짜별</button></div>
+    <div class="hint" style="margin-bottom:10px">누르면 펼쳐지고, 기록을 누르면 수정해요. 「확인」은 직원이 적은 연장과 8시간 초과분이 다른 날이에요.</div>
+    ${att.hrError?`<div class="offbar" style="background:#fdecea;color:#a33a32">${esc(att.hrError)}</div>`:''}
+    ${groups||'<div class="empty">기록이 없어요</div>'}
   </div>`;
 }
 function openAttModal(rec){
   const names=[...new Set([...att.users.map(u=>u.name), ...att.allRecords.map(r=>r.name)])];
+  const k=splitMemo(rec?rec.memo:''); let mType=k.type;
   const r=rec||{date:todayStr(), name:att.filter||names[0]||'', in:'', out:'', lunchMin:'60', overtime:'', overtimeMin:'', memo:''};
   openModal(`<h3>${rec?'출퇴근 기록 수정':'출퇴근 기록 추가'}</h3>
     <div class="row2">
       <div class="field"><label>직원</label><select id="mName" ${rec?'disabled':''}>${names.map(n=>`<option ${n===r.name?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
       <div class="field"><label>날짜</label><input type="date" id="mDate" value="${esc(r.date)}" ${rec?'disabled':''}></div>
     </div>
+    <div class="field"><label>구분</label><div class="pills" id="mTypes">${typePills(k.type,'data-mtype')}</div></div>
+    <div class="field" id="mCompWrap" style="${k.type==='대체휴무'?'':'display:none'}"><label>어느 날 일한 대신 쉬나요? (모르면 비움)</label><input type="date" id="mComp" value="${esc(k.compFor)}"></div>
     <div class="row2">
       <div class="field"><label>출근</label><input type="time" id="mIn" value="${esc(r.in)}"></div>
       <div class="field"><label>퇴근</label><input type="time" id="mOut" value="${esc(r.out)}"></div>
@@ -723,12 +842,17 @@ function openAttModal(rec){
       <div class="field"><label>점심 (분)</label><input type="number" id="mLunch" min="0" max="600" value="${esc(r.lunchMin)}"></div>
       <div class="field"><label>연장 (분, 없으면 비움)</label><input type="number" id="mOt" min="0" max="1440" value="${r.overtime?esc(r.overtimeMin):''}"></div>
     </div>
-    <div class="field"><label>메모</label><textarea id="mMemo">${esc(r.memo)}</textarea></div>
+    <div class="field"><label>메모</label><textarea id="mMemo">${esc(k.text)}</textarea></div>
+    <div class="hint" id="mTypeHint" style="${k.type?'':'display:none'}">쉬었으면 출근·퇴근을 비워 두세요. 시간이 있으면 「쉬는 날 근무」로 표시돼요.</div>
     ${rec?`<div class="hint">마지막 수정: ${esc(r.updatedBy)} · ${esc(r.updatedAt)}</div>`:'<div class="hint">같은 직원·같은 날짜 기록이 이미 있으면 덮어써요.</div>'}
     <div class="actions">${rec?'<button class="btn danger left" id="mDel">삭제</button>':''}<button class="btn" data-close>취소</button><button class="btn primary" id="mSave">저장</button></div>`);
+  $('#mTypes').onclick=e=>{ const b=e.target.closest('[data-mtype]'); if(!b) return; mType=b.dataset.mtype;
+    document.querySelectorAll('[data-mtype]').forEach(x=>x.classList.toggle('on',x===b));
+    $('#mCompWrap').style.display=mType==='대체휴무'?'':'none'; $('#mTypeHint').style.display=mType?'':'none'; };
   $('#mSave').onclick=async()=>{
     const ot=$('#mOt').value.trim();
-    const record={name:$('#mName').value, date:$('#mDate').value, in:$('#mIn').value, out:$('#mOut').value, lunchMin:$('#mLunch').value, overtime:(+ot>0)?'Y':'', overtimeMin:ot, memo:$('#mMemo').value};
+    const record={name:$('#mName').value, date:$('#mDate').value, in:$('#mIn').value, out:$('#mOut').value, lunchMin:$('#mLunch').value, overtime:(+ot>0)?'Y':'', overtimeMin:ot, memo:packMemo(mType,$('#mComp').value,$('#mMemo').value)};
+    if(mType && !record.in && !record.out){ record.lunchMin='60'; record.overtime=''; record.overtimeMin=''; }
     const res=await editorPost('saveAttendance',{record});
     if(res){ closeModal(); toast('저장했어요'); await loadAllAtt(); }
   };
@@ -738,16 +862,104 @@ function openAttModal(rec){
     if(res){ closeModal(); toast('삭제했어요'); await loadAllAtt(); }
   };
 }
-function downloadCsv(){
-  const list=allFiltered();
-  const head=['날짜','이름','출근','퇴근','점심(분)','근무(분)','근무(시간)','연장여부','연장(분)','메모','수정자','수정시각'];
-  const q=v=>{ v=String(v??''); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
-  const rows=list.map(r=>[r.date,r.name,r.in,r.out,r.lunchMin,r.workMin,r.workMin===''?'':(r.workMin/60).toFixed(2),r.overtime?'Y':'',r.overtime?r.overtimeMin:'',r.memo,r.updatedBy,r.updatedAt].map(q).join(','));
-  const csv='﻿'+[head.join(','),...rows].join('\r\n');
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  a.download=`출퇴근_${att.allY}-${pad(att.allM+1)}${att.filter?'_'+att.filter:''}.csv`;
-  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500);
+function loadExcelJS(){
+  if(window.ExcelJS) return Promise.resolve();
+  return new Promise((ok,no)=>{ const sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    sc.onload=ok; sc.onerror=()=>{ sc.remove(); no(new Error('엑셀 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요')); }; document.head.appendChild(sc); });
+}
+async function downloadXlsx(){
+  loading(true);
+  try{
+    await loadExcelJS();
+    const Y=att.allY, M=att.allM, title=`${Y}년 ${M+1}월`, last=new Date(Y,M+1,0).getDate();
+    const names=[...new Set([...att.users.map(u=>u.name),...att.allRecords.map(r=>r.name)])]
+      .filter(n=>(!att.filter||n===att.filter) && att.allRecords.some(r=>r.name===n));
+    if(!names.length){ toast('이 달은 내려받을 기록이 없어요'); return; }
+    const wb=new ExcelJS.Workbook();
+    const C={head:'FFEFE6DC',sum:'FFF8F5EF',ot:'FFFFF3CD',miss:'FFFDECEA',off:'FFE8EEFB',none:'FFF3F3F3'};
+    const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});
+    const line={style:'thin',color:{argb:'FFD9D3C7'}}, box={top:line,left:line,bottom:line,right:line};
+    const DUR='[h]"시간" mm"분";;"-"', D=m=>(+m||0)/1440;
+    const style=(row,n,o={})=>{ for(let i=1;i<=n;i++){ const c=row.getCell(i); c.border=box; c.alignment={vertical:'middle',horizontal:'center',wrapText:true}; c.font={name:'맑은 고딕',size:11,bold:!!o.bold}; if(o.fill) c.fill=fill(o.fill); } };
+    const used=new Set(['전체 요약']), sheetName=n=>{ const base=n.replace(/[\[\]:*?\/\\']/g,' ').trim().slice(0,28)||'직원'; let x=base,i=2; while(used.has(x)) x=base+' '+i++; used.add(x); return x; };
+    const page={paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:1,horizontalCentered:true,margins:{left:.4,right:.4,top:.5,bottom:.5,header:.2,footer:.2}};
+    const ttl=(ws,txt,n)=>{ ws.mergeCells(1,1,1,n); const c=ws.getCell(1,1); c.value=txt; c.font={name:'맑은 고딕',size:15,bold:true}; c.alignment={vertical:'middle'}; ws.getRow(1).height=30; };
+    const all=att.filter?null:wb.addWorksheet('전체 요약',{pageSetup:{...page,orientation:'landscape'},views:[{state:'frozen',ySplit:2}]});
+    const info=names.map(n=>{
+      const recs=att.allRecords.filter(r=>r.name===n), by={}; recs.forEach(r=>by[r.date]=r);
+      const s=sumRecords(recs), cnt=t=>recs.filter(r=>isOffRec(r)&&splitMemo(r.memo).type===t).length;
+      return {n,by,s,sheet:sheetName(n),off:cnt('휴무'),comp:cnt('대체휴무'),ann:cnt('연차'),miss:recs.filter(isMissing).length,chk:recs.filter(r=>otCheck(r)!==null).length};
+    });
+    if(all){
+      ttl(all,`${title} 출퇴근 전체 요약`,10);
+      style(all.addRow(['이름','출근일수','총 근무시간','연장시간','연장일수','휴무','대체휴무','연차','기록 누락','연장 확인']),10,{bold:true,fill:C.head});
+      info.forEach(x=>{ const q=`'${x.sheet}'!`;
+        const row=all.addRow([x.n,x.s.days,{formula:q+'G3',result:D(x.s.work)},{formula:q+'H3',result:D(x.s.ot)},x.s.otDays,x.off,x.comp,x.ann,x.miss,x.chk]);
+        style(row,10); row.getCell(1).font={name:'맑은 고딕',size:11,bold:true};
+        if(x.s.ot) row.getCell(4).fill=fill(C.ot); if(x.miss) row.getCell(9).fill=fill(C.miss); if(x.chk) row.getCell(10).fill=fill(C.miss); });
+      const e=2+info.length, sum=k=>info.reduce((a,x)=>a+k(x),0), f=(L,v)=>({formula:`SUM(${L}3:${L}${e})`,result:v});
+      const row=all.addRow(['합계',f('B',sum(x=>x.s.days)),f('C',D(sum(x=>x.s.work))),f('D',D(sum(x=>x.s.ot))),f('E',sum(x=>x.s.otDays)),f('F',sum(x=>x.off)),f('G',sum(x=>x.comp)),f('H',sum(x=>x.ann)),f('I',sum(x=>x.miss)),f('J',sum(x=>x.chk))]);
+      style(row,10,{bold:true,fill:C.sum});
+      for(let r=3;r<=e+1;r++){ all.getRow(r).height=22; [3,4].forEach(i=>all.getCell(r,i).numFmt=DUR); [2,5].forEach(i=>all.getCell(r,i).numFmt='0"일";;"-"'); [6,7,8].forEach(i=>all.getCell(r,i).numFmt='0"일";;"-"'); [9,10].forEach(i=>all.getCell(r,i).numFmt='0"건";;"-"'); }
+      [14,11,17,16,11,9,11,9,11,11].forEach((w,i)=>all.getColumn(i+1).width=w);
+    }
+    info.forEach(x=>{
+      const ws=wb.addWorksheet(x.sheet,{pageSetup:{...page,orientation:'portrait'},views:[{state:'frozen',ySplit:3}]});
+      ttl(ws,`${x.n} · ${title} 출퇴근`,10);
+      style(ws.addRow(['날짜','요일','구분','출근','퇴근','점심','근무시간','연장','확인할 것','메모']),10,{bold:true,fill:C.head});
+      const e=3+last;
+      style(ws.addRow(['합계','',`출근 ${x.s.days}일`,'','','',{formula:`SUM(G4:G${e})`,result:D(x.s.work)},{formula:`SUM(H4:H${e})`,result:D(x.s.ot)},x.miss||x.chk?`누락 ${x.miss} · 연장 ${x.chk}`:'',[x.off&&`휴무 ${x.off}일`,x.comp&&`대체휴무 ${x.comp}일`,x.ann&&`연차 ${x.ann}일`].filter(Boolean).join(' · ')]),10,{bold:true,fill:C.sum});
+      for(let d=1;d<=last;d++){
+        const ds=`${Y}-${pad(M+1)}-${pad(d)}`, w=new Date(Y,M,d).getDay(), r=x.by[ds], k=r?splitMemo(r.memo):null, off=r&&isOffRec(r), work=r&&!off, miss=r&&isMissing(r), chk=r?otCheck(r):null;
+        const kind=!r?'':off?k.type:k.type?k.type+'일 근무':'근무';
+        const note=miss?(r.in?'퇴근 누락':'출근 누락'):chk!==null?`8시간 초과 ${fmtMin(chk)}`:'';
+        const memo=r?[k.compFor?`${mdOf(k.compFor)} 근무분`:'',k.text].filter(Boolean).join(' · '):'';
+        const row=ws.addRow([`${M+1}/${d}`,DOW[w],kind,work?r.in:'',work?r.out:'',work?(+r.lunchMin||0):'',work&&r.workMin!==''?D(r.workMin):'',work&&r.overtime?D(r.overtimeMin):'',note,memo]);
+        style(row,10,{fill:!r?C.none:off?C.off:undefined}); row.height=19;
+        row.getCell(10).alignment={vertical:'middle',horizontal:'left',wrapText:true};
+        if(w===0||w===6) row.getCell(2).font={name:'맑은 고딕',size:11,color:{argb:w?'FF3A6FD8':'FFD64545'}};
+        if(work&&r.overtime) row.getCell(8).fill=fill(C.ot);
+        if(note) row.getCell(9).fill=fill(C.miss);
+        if(work&&k.type) row.getCell(3).fill=fill(C.off);
+      }
+      for(let r=3;r<=e;r++){ [7,8].forEach(i=>ws.getCell(r,i).numFmt=DUR); ws.getCell(r,6).numFmt='0"분"'; }
+      [8,6,14,8,8,8,15,15,19,30].forEach((w,i)=>ws.getColumn(i+1).width=w);
+    });
+    const buf=await wb.xlsx.writeBuffer(), a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download=`출퇴근_${Y}-${pad(M+1)}${att.filter?'_'+att.filter:''}.xlsx`;
+    document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
+  }catch(e){ toast(e.message||'엑셀을 만들지 못했어요'); }
+  finally{ loading(false); }
+}
+// 매주 쉬는 요일을 그 달에 한꺼번에 휴무로 넣기 (이미 기록이 있는 날은 건드리지 않음)
+function openOffBulk(){
+  const names=att.users.map(u=>u.name), Y=att.allY, M=att.allM;
+  openModal(`<h3>${Y}년 ${M+1}월 휴무 넣기</h3>
+    <div class="field"><label>직원</label><select id="bName">${names.map(n=>`<option ${att.filter===n?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="field"><label>매주 쉬는 요일</label><div class="pills" id="bDows">${DOW.map((d,i)=>`<button type="button" class="pill" data-bdow="${i}">${d}</button>`).join('')}</div></div>
+    <div class="hint" id="bInfo">쉬는 요일을 눌러 주세요. 이미 기록이 있는 날은 그대로 둬요.</div>
+    <div class="actions"><button class="btn" data-close>닫기</button><button class="btn primary" id="bGo">휴무 넣기</button></div>`);
+  const dates=()=>{ const on=[...document.querySelectorAll('[data-bdow].on')].map(b=>+b.dataset.bdow), n=$('#bName').value, out=[];
+    for(let d=1;d<=new Date(Y,M+1,0).getDate();d++){ const ds=`${Y}-${pad(M+1)}-${pad(d)}`; if(on.includes(new Date(Y,M,d).getDay()) && !att.allRecords.some(r=>r.name===n&&r.date===ds)) out.push(ds); } return out; };
+  const upd=()=>{ const l=dates(); $('#bInfo').textContent=l.length?`${l.length}일을 휴무로 넣어요: ${l.map(mdOf).join(', ')}`:'새로 넣을 날이 없어요. 이미 기록이 있는 날은 그대로 둬요.'; };
+  $('#bDows').onclick=e=>{ const b=e.target.closest('[data-bdow]'); if(b){ b.classList.toggle('on'); upd(); } };
+  $('#bName').onchange=upd;
+  $('#bGo').onclick=async()=>{
+    const go=$('#bGo'), name=$('#bName').value; if(go.disabled) return;
+    if(!dates().length){ toast('넣을 날이 없어요'); return; }
+    go.disabled=true; go.textContent='확인 중…';
+    await loadAllAtt(); // 그 사이 직원이 찍은 기록을 덮지 않도록 최신으로
+    const l=dates(); let n=0;
+    for(const date of l){
+      if(!document.body.contains(go)) break; // 창을 닫으면 멈춤
+      go.textContent=`넣는 중 ${n+1}/${l.length}`;
+      if(!await editorPost('saveAttendance',{record:{name,date,in:'',out:'',lunchMin:'60',overtime:'',overtimeMin:'',memo:'[휴무]'}})) break;
+      n++;
+    }
+    if(n===l.length) closeModal(); else if(document.body.contains(go)){ go.disabled=false; go.textContent='나머지 다시 넣기'; }
+    await loadAllAtt(); toast(`${name}님 휴무 ${n}일을 넣었어요${n<l.length?` (${l.length-n}일은 못 넣었어요)`:''}`);
+  };
 }
 
 /* ===== 모달 ===== */
@@ -771,11 +983,11 @@ async function doLogin(){
     state.editor={name:res.name, pin, role:res.role||'leader'};
     store.set('cal_editor', state.editor);
     resetAtt(); loadCache(); closeModal(); render(); toast(`${res.name}님, 반가워요`);
-    if(state.tab==='att') loadAtt();
+    if(state.tab==='att') loadAtt(); else loadOff();
   }catch(e){ toast('연결 오류: '+e.message); }
   finally{ loading(false); }
 }
-function resetAtt(){ att.dirty=false; att.busy=false; att.sub='my'; att.myRecords=[]; att.myLoaded=false; att.draft=null; att.formDate=todayStr(); att.allRecords=[]; att.allLoaded=false; att.filter=''; }
+function resetAtt(){ state.off=[]; state.offErr=''; att.dirty=false; att.busy=false; att.sub='my'; att.myRecords=[]; att.myLoaded=false; att.draft=null; att.formDate=todayStr(); att.allRecords=[]; att.allLoaded=false; att.filter=''; }
 function logout(expired){
   state.editor=null; store.del('cal_editor'); resetAtt(); render();
   toast(expired ? 'PIN이 바뀌어서 로그아웃됐어요. 다시 로그인해 주세요' : '로그아웃했어요');
@@ -924,7 +1136,7 @@ document.addEventListener('click', async e=>{
   const cell=t.closest('.cell');
   if(cell){
     state.selected=cell.dataset.date; const d=parseYmd(state.selected);
-    if(d.getMonth()!==state.month){ state.year=d.getFullYear(); state.month=d.getMonth(); }
+    if(d.getMonth()!==state.month){ state.year=d.getFullYear(); state.month=d.getMonth(); loadOff(); }
     renderCal(); if(window.innerWidth<=820) $('#panel').scrollIntoView({behavior:'smooth',block:'start'});
     return;
   }
@@ -933,6 +1145,8 @@ document.addEventListener('click', async e=>{
   if(t.closest('#sAll')){ att.sub='all'; renderAtt(); loadAllAtt(); return; }
   if(t.closest('#punchIn')){ await doPunch('in'); return; }
   if(t.closest('#punchOut')){ await doPunch('out'); return; }
+  const dt=t.closest('[data-dtype]');
+  if(dt){ readForm(); att.draft.type=dt.dataset.dtype; att.dirty=true; renderAtt(); return; }
   if(t.closest('#aSave')){ await saveDraft(); return; }
   if(t.closest('#aDelete')){
     if(!confirm(`${fmtDateKo(att.formDate)} 기록을 삭제할까요?`)) return;
@@ -953,30 +1167,35 @@ document.addEventListener('click', async e=>{
   // 출퇴근 — 전체 관리
   if(t.closest('#aPrevM')){ att.allM--; if(att.allM<0){att.allM=11; att.allY--;} loadAllAtt(); return; }
   if(t.closest('#aNextM')){ att.allM++; if(att.allM>11){att.allM=0; att.allY++;} loadAllAtt(); return; }
-  if(t.closest('#aCsv')){ downloadCsv(); return; }
+  if(t.closest('#aCsv')){ downloadXlsx(); return; }
+  if(t.closest('#aOffBulk')){ openOffBulk(); return; }
   if(t.closest('#aAdd')){ openAttModal(null); return; }
-  const fRow=t.closest('[data-filter]');
-  if(fRow){ att.filter = att.filter===fRow.dataset.filter ? '' : fRow.dataset.filter; renderAtt(); return; }
+  const gm=t.closest('[data-gmode]');
+  if(gm){ att.group=gm.dataset.gmode; renderAtt(); return; }
+  const gh=t.closest('[data-group]');
+  if(gh){ const k=gh.dataset.group; att.open.has(k)?att.open.delete(k):att.open.add(k); renderAtt(); return; }
   const aRow=t.closest('[data-attid]');
-  if(aRow){ const r=att.allRecords.find(x=>x.id===aRow.dataset.attid); if(r) openAttModal(r); return; }
+  if(aRow){ const r=att.allRecords.find(x=>x.id===aRow.dataset.attid); if(r&&r.hr){ toast('인사앱에서 온 휴무예요. 인사앱에서 바꿔 주세요. 나와서 일했다면 「+ 기록 추가」를 눌러 주세요'); return; } if(r) openAttModal(r); return; }
 });
 document.addEventListener('change', e=>{
   if(e.target.id==='aFilter'){ att.filter=e.target.value; renderAtt(); }
   if(e.target.id==='aOt'){ att.dirty=true; $('#otWrap').style.display=e.target.checked?'':'none'; updateWorkSum(); }
 });
 document.addEventListener('input', e=>{
-  if(['aIn','aOut','aOtMin','aMemo','aLunch'].includes(e.target.id)) att.dirty=true;
+  if(['aIn','aOut','aOtMin','aMemo','aLunch','aComp'].includes(e.target.id)) att.dirty=true;
   if(['aIn','aOut','aOtMin'].includes(e.target.id)) updateWorkSum();
   if(e.target.id==='aLunch'){ document.querySelectorAll('[data-lunch]').forEach(p=>p.classList.remove('on')); if(e.target.value==='') { att.draft.lunchMin='0'; } updateWorkSum(); }
 });
 $('#tCal').onclick=()=>setTab('cal');
 $('#tAtt').onclick=()=>setTab('att');
-$('#prevBtn').onclick=()=>{ state.month--; if(state.month<0){state.month=11; state.year--;} renderCal(); };
-$('#nextBtn').onclick=()=>{ state.month++; if(state.month>11){state.month=0; state.year++;} renderCal(); };
-$('#todayBtn').onclick=()=>{ const t=new Date(); state.year=t.getFullYear(); state.month=t.getMonth(); state.selected=todayStr(); renderCal(); };
+$('#prevBtn').onclick=()=>{ state.month--; if(state.month<0){state.month=11; state.year--;} renderCal(); loadOff(); };
+$('#nextBtn').onclick=()=>{ state.month++; if(state.month>11){state.month=0; state.year++;} renderCal(); loadOff(); };
+$('#todayBtn').onclick=()=>{ const t=new Date(); state.year=t.getFullYear(); state.month=t.getMonth(); state.selected=todayStr(); renderCal(); loadOff(); };
+$('#cProd').onclick=()=>{ state.mode='prod'; renderCal(); };
+$('#cHr').onclick=()=>{ state.mode='hr'; renderCal(); loadOff(); };
 $('#vMonth').onclick=()=>{ state.view='month'; renderCal(); };
 $('#vList').onclick=()=>{ state.view='list'; renderCal(); };
-$('#refreshBtn').onclick=()=>{ if(state.tab==='cal') refresh(false); else loadAtt(); };
+$('#refreshBtn').onclick=()=>{ if(state.tab==='cal'){ refresh(false); loadOff(); } else loadAtt(); };
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); });
 const modalOpen=()=>$('#overlay').classList.contains('show');
 document.addEventListener('visibilitychange', ()=>{
