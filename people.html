@@ -441,6 +441,23 @@ var S = {
   otEmp:null,
   ins:{pension:4.75, health:3.595, empIns:0.9, care:13.14}
 };
+// ── 연도별 4대보험 요율 (근로자 부담 %, care=건강보험료 대비, empInsBiz=사업주 고용보험) ──
+// 급여월의 연도로 자동 선택. 요율이 바뀌면 여기에 한 줄만 추가 (없는 해는 직전 연도 요율 사용)
+var INS_BY_YEAR={
+  2026:{pension:4.75, health:3.595, empIns:0.9, care:13.14, empInsBiz:1.15},
+  2027:{pension:5,    health:3.595, empIns:1,   care:13.9,  empInsBiz:1.25}
+};
+var INS_EDIT={}; // 2027년 이후 직접 수정한 요율 (2026년까지는 S.ins)
+try{ INS_EDIT=JSON.parse(localStorage.getItem("tteok_ins_year")||"{}")||{}; }catch(e){ INS_EDIT={}; }
+function insYear(mo){
+  var y=parseInt(String(mo||"").slice(0,4))||2026, best=2026;
+  for(var k in INS_BY_YEAR){ k=parseInt(k); if(k<=y&&k>best) best=k; }
+  return best;
+}
+function insRates(mo){
+  var y=insYear(mo), d=INS_BY_YEAR[y], u=(y===2026?S.ins:INS_EDIT[y])||d;
+  return {pension:u.pension,health:u.health,empIns:u.empIns,care:u.care,empInsBiz:d.empInsBiz,year:y};
+}
 function initQuality(){
   var existing={};
   for(var i=0;i<S.quality.length;i++) existing[S.quality[i].id]=true;
@@ -1025,7 +1042,9 @@ function handleAction(action, id, val, el, ev){
   }
   else if(action==="saveIns"){ saveIns(); }
   else if(action==="resetIns"){
-    S.ins={pension:4.75,health:3.595,empIns:0.9,care:13.14};
+    var _ry=insYear(S.cm);
+    if(_ry===2026){ S.ins={pension:4.75,health:3.595,empIns:0.9,care:13.14}; }
+    else{ delete INS_EDIT[_ry]; try{localStorage.setItem("tteok_ins_year",JSON.stringify(INS_EDIT));}catch(e){} }
     S.mod=null; render(); toast("기본값으로 초기화됨");
   }
   else if(action==="printSlip"){ printSlip(id); }
@@ -1991,7 +2010,7 @@ function calcPay(e,mo){
     for(var eif=0;eif<extrasF.length;eif++)extraTotalF+=extrasF[eif].amount||0;
     var grossF=basePayF+juhyuAmtF+mealActualF+carActualF+extraTotalF;
     var b4f=Math.max(0,basePayF+juhyuAmtF+extraTotalF);
-    var insF=calcEmpIns(b4f,e.ins4,Math.max(0,grossF-mealActualF-carActualF),e.dependents||1);
+    var insF=calcEmpIns(b4f,e.ins4,Math.max(0,grossF-mealActualF-carActualF),e.dependents||1,mo);
     return {mode:'parttime',h:hr2f,base:basePayF,baseOnly:basePayF,
       juhyuAmt:juhyuAmtF,juhyuH:juhyuHf,hasJuhyu:juhyuHf>0,
       jInfo:{juhyuWeeks:juhyuWksf,noJuhyuWeeks:0,juhyuH:juhyuHf,juhyuAmt:juhyuAmtF,lostJuhyuAmt:0,lostJuhyuH:0,detail:ptWeeks},
@@ -2055,7 +2074,7 @@ function calcPay(e,mo){
     for(var ei3=0;ei3<extras3.length;ei3++) extraTotal3+=extras3[ei3].amount||0;
     var gross3=basePay3+jInfo3.juhyuAmt-jInfo3.lostJuhyuAmt+extP3+nightP3+nightOnlyP3+holP3+holExcP3+holNightP3+compPremP3-earlyD3-absD3+mealActual2+carActual2+extraTotal3;
     var b4_3=Math.max(0,basePay3+jInfo3.juhyuAmt-jInfo3.lostJuhyuAmt+extP3+nightP3+nightOnlyP3+holP3+holExcP3+holNightP3+compPremP3-earlyD3-absD3+extraTotal3);
-    var insR4=calcEmpIns(b4_3,e.ins4,Math.max(0,gross3-mealActual2-carActual2),e.dependents||1);
+    var insR4=calcEmpIns(b4_3,e.ins4,Math.max(0,gross3-mealActual2-carActual2),e.dependents||1,mo);
     return {mode:'parttime',h:hr2,base:basePay3,baseOnly:basePay3,
       juhyuAmt:jInfo3.juhyuAmt,juhyuH:jInfo3.juhyuH,hasJuhyu:hasJuhyu3,
       jInfo:jInfo3,lostJuhyu:jInfo3.lostJuhyuAmt,
@@ -2122,7 +2141,7 @@ function calcPay(e,mo){
     var compBal=calcCompBalance(e.id);
     var gross=effTotalPay+extPay+nightPay2+nightOnlyPay+holPay+holExcPay+holNightPay+compPremPay+mealActual+carActual+extraTotal-absDeduct-lostJuhyu-earlyDed;
     var b4=Math.max(0,effTotalPay+extPay+nightPay2+nightOnlyPay+holPay+holExcPay+holNightPay+compPremPay+extraTotal-absDeduct-lostJuhyu-earlyDed);
-    var insR1=calcEmpIns(b4,e.ins4,Math.max(0,gross-mealActual-carActual),e.dependents||1);
+    var insR1=calcEmpIns(b4,e.ins4,Math.max(0,gross-mealActual-carActual),e.dependents||1,mo);
     var pension=insR1.pension,health=insR1.health,empIns=insR1.empIns,care=insR1.care;
     var totalDed=insR1.total;
     var juhyuAmt=jInfo.juhyuAmt;
@@ -2160,7 +2179,7 @@ function calcPay(e,mo){
     var compBal2=calcCompBalance(e.id);
     var gross=effBase+ext+night+nightOnly+hol+holExc+holNightP+compPremP+mealActual+carActual+extraTotal-absDeduct-lostJuhyu2-earlyDed;
     var b4=Math.max(0,effBase+ext+night+nightOnly+hol+holExc+holNightP+compPremP+extraTotal-absDeduct-lostJuhyu2-earlyDed);
-    var insR2=calcEmpIns(b4,e.ins4,Math.max(0,gross-mealActual-carActual),e.dependents||1);
+    var insR2=calcEmpIns(b4,e.ins4,Math.max(0,gross-mealActual-carActual),e.dependents||1,mo);
     var pension=insR2.pension,health=insR2.health,empIns=insR2.empIns,care=insR2.care;
     var totalDed=insR2.total;
     return {mode:"under5",h:h,base:effBase,baseOnly:baseOnly2,juhyuAmt:juhyuAmt2,juhyuH:juhyuH,hasJuhyu:hasJuhyu,
@@ -2912,16 +2931,17 @@ function renderPay(){
     h+="<button class='btn pri' data-action='openMod' data-id='slip' data-val='"+e.id+"'>명세서</button></div>";
   }
   // ── 인건비 총액 요약 ──
+  var _R=insRates(S.cm);
   var totGross=0,totNet=0,totDed=0,totEmpIns=0,totMeal=0,totCar=0,totExt=0;
   for(var j=0;j<S.emps.length;j++){
     var _ep=calcPay(S.emps[j],S.cm);
     var _ei=S.emps[j].ins4||{pension:true,health:true,empIns:true,care:true};
     var _eb=_ep.insuranceBase||0;
-    var _eh=(_ei.health?Math.round(_eb*S.ins.health/100):0);
-    var _empIns=(_ei.pension?Math.round(_eb*S.ins.pension/100):0)
+    var _eh=(_ei.health?Math.round(_eb*_R.health/100):0);
+    var _empIns=(_ei.pension?Math.round(_eb*_R.pension/100):0)
                +_eh
-               +(_ei.empIns?Math.round(_eb*1.15/100):0)
-               +((_ei.care&&_ei.health)?Math.round(_eh*S.ins.care/100):0);
+               +(_ei.empIns?Math.round(_eb*_R.empInsBiz/100):0)
+               +((_ei.care&&_ei.health)?Math.round(_eh*_R.care/100):0);
     totGross+=_ep.gross||0; totNet+=_ep.net||0; totDed+=_ep.totalDed||0;
     totEmpIns+=_empIns; totMeal+=_ep.mealActual||0; totCar+=_ep.carActual||0; totExt+=(_ep.compPrem||0)+(_ep.ext||0)+(_ep.night||0)+(_ep.hol||0)+(_ep.holExcess||0)+(_ep.holNight||0);
   }
@@ -2937,7 +2957,7 @@ function renderPay(){
   h+="<div style='background:#fff;border-radius:8px;padding:10px 12px'><div style='color:#888;margin-bottom:3px'>식대 합계 (비과세)</div><div style='font-size:15px;font-weight:700'>"+comma(totMeal)+"원</div></div>";
   if(totCar>0) h+="<div style='background:#fff;border-radius:8px;padding:10px 12px'><div style='color:#888;margin-bottom:3px'>자가운전보조금 합계 (비과세)</div><div style='font-size:15px;font-weight:700'>"+comma(totCar)+"원</div></div>";
   h+="<div style='background:#dbeafe;border-radius:8px;padding:10px 12px;border:1px solid #93c5fd'><div style='color:#1e40af;margin-bottom:3px;font-weight:600'>총 인건비 (사업주 지출)</div><div style='font-size:15px;font-weight:700;color:#1e40af'>"+comma(totGross+totEmpIns)+"원</div></div>";
-  h+="</div><div style='font-size:10.5px;color:#aaa;margin-top:6px'>* 사업주 4대보험(2026년): 국민연금 4.75% + 건강보험 3.595% + 고용보험 1.15% + 장기요양(건강보험료×13.14%) / 산재보험 별도</div>";
+  h+="</div><div style='font-size:10.5px;color:#aaa;margin-top:6px'>* 사업주 4대보험("+_R.year+"년): 국민연금 "+_R.pension+"% + 건강보험 "+_R.health+"% + 고용보험 "+_R.empInsBiz+"% + 장기요양(건강보험료×"+_R.care+"%) / 산재보험 별도</div>";
   h+="</div>";
   return h;
 }
@@ -3208,11 +3228,15 @@ function saveCT(eid){
   saveCache(); apiSaveCT(eid,S.ct[eid]);
 }
 function saveIns(){
-  S.ins={pension:parseFloat(document.getElementById("ip").value)||4.75,
-    health:parseFloat(document.getElementById("ih").value)||3.595,
-    empIns:parseFloat(document.getElementById("ie").value)||0.9,
-    care:parseFloat(document.getElementById("ic").value)||13.14};
-  try{localStorage.setItem("tteok_ins",JSON.stringify(S.ins));}catch(e){}
+  var y=insYear(S.cm), d=INS_BY_YEAR[y];
+  var v={pension:parseFloat(document.getElementById("ip").value)||d.pension,
+    health:parseFloat(document.getElementById("ih").value)||d.health,
+    empIns:parseFloat(document.getElementById("ie").value)||d.empIns,
+    care:parseFloat(document.getElementById("ic").value)||d.care};
+  try{
+    if(y===2026){ S.ins=v; localStorage.setItem("tteok_ins",JSON.stringify(v)); }
+    else{ INS_EDIT[y]=v; localStorage.setItem("tteok_ins_year",JSON.stringify(INS_EDIT)); }
+  }catch(e){}
   S.mod=null; render(); toast("✓ 보험료율 저장됨");
 }
 function buildSchedOpts(selVal){
@@ -3302,7 +3326,7 @@ function buildEmpForm(e,isEdit){
   h+="<label style='display:flex;align-items:center;gap:4px'><input type='checkbox' id='fins_empIns'"+(ins4.empIns?" checked":"")+"> 고용보험</label>";
   h+="<label style='display:flex;align-items:center;gap:4px'><input type='checkbox' id='fins_care'"+(ins4.care?" checked":"")+"> 장기요양</label>";
   h+="</div>";
-  h+="<div style='font-size:11px;color:#888;margin-top:3px'>※ 외국인 선택 시 국민연금 자동 해제 | 시간제 60시간 미만 시 고용·건강보험 제외 권장</div></div>";
+  h+="<div style='font-size:11px;color:#888;margin-top:3px'>※ 외국인 선택 시 국민연금 자동 해제 | 시간제: 월 60시간 미만이면 건강보험 제외, 고용보험은 2027년부터 월 보수 80만원 이상이면 가입</div></div>";
   h+="</div>";
   // ─ 특이사항/메모
   h+="<div style='border-top:1px solid #eee;margin:.75rem 0;padding-top:.75rem'>";
@@ -3390,12 +3414,13 @@ function calcIncomeTax(taxableGross, dependents, monthlyIns){
   return {incomeTax:incomeTax,localTax:localTax};
 }
 
-function calcEmpIns(b4, ins4, taxableGross, dependents){
+function calcEmpIns(b4, ins4, taxableGross, dependents, mo){
+  var R=insRates(mo);
   var i=ins4||{pension:true,health:true,empIns:true,care:true};
-  var pension=i.pension?Math.round(b4*(S.ins.pension/100)):0;
-  var health= i.health?Math.round(b4*(S.ins.health/100)):0;
-  var empIns= i.empIns?Math.round(b4*(S.ins.empIns/100)):0;
-  var care=   (i.care&&i.health)?Math.round(health*(S.ins.care/100)):0;
+  var pension=i.pension?Math.round(b4*(R.pension/100)):0;
+  var health= i.health?Math.round(b4*(R.health/100)):0;
+  var empIns= i.empIns?Math.round(b4*(R.empIns/100)):0;
+  var care=   (i.care&&i.health)?Math.round(health*(R.care/100)):0;
   // 4대보험 합계를 소득공제로 calcIncomeTax에 전달 ★
   var monthlyIns=pension+health+empIns+care;
   var it=calcIncomeTax(taxableGross||0, dependents||1, monthlyIns);
@@ -3507,10 +3532,11 @@ async function doPayrollExcel(mo){
   ws.getRow(1).height=32;
 
   // ── 행2: 부제 ──
+  var XR=insRates(mo);
   ws.mergeCells('A2:V2');
   var t2=ws.getCell('A2');
   t2.value='생성일: '+new Date().toLocaleDateString('ko-KR')+
-    '    ※ 산재보험료 별도    4대보험요율(2026): 국민연금 4.5%/4.75%, 건강보험 3.545%/3.595%, 고용보험 0.9%/1.15%, 장기요양×12.95%/13.14%';
+    '    ※ 산재보험료 별도    4대보험요율('+XR.year+'): 국민연금 '+XR.pension+'%, 건강보험 '+XR.health+'%, 고용보험 '+XR.empIns+'%(사업주 '+XR.empInsBiz+'%), 장기요양×'+XR.care+'%';
   xFill(t2,'FFF9F8F5');xFont(t2,C.GRY_F,false,9);xAlign(t2,'left','middle');
   ws.getRow(2).height=18;
 
@@ -3546,10 +3572,10 @@ async function doPayrollExcel(mo){
     var e=incl[i], p=calcPay(e,mo);
     var ins4=e.ins4||{pension:true,health:true,empIns:true,care:true};
     var b2=p.insuranceBase||0;
-    var ep2=ins4.pension?Math.round(b2*S.ins.pension/100):0;
-    var eh2=ins4.health?Math.round(b2*S.ins.health/100):0;
-    var ee2=ins4.empIns?Math.round(b2*1.15/100):0;
-    var ec2=(ins4.care&&ins4.health)?Math.round(eh2*S.ins.care/100):0;
+    var ep2=ins4.pension?Math.round(b2*XR.pension/100):0;
+    var eh2=ins4.health?Math.round(b2*XR.health/100):0;
+    var ee2=ins4.empIns?Math.round(b2*XR.empInsBiz/100):0;
+    var ec2=(ins4.care&&ins4.health)?Math.round(eh2*XR.care/100):0;
     var cType=e.contractType==='시간제'?'시간제':(e.totalPay?'포괄임금':'기본급');
     var ot=(p.ext||0)+(p.night||0)+(p.hol||0)+(p.holExcess||0)+(p.holNight||0)+(p.compPrem||0);
     var r=DS+i;
@@ -3851,14 +3877,14 @@ function renderMod(){
   var e=eid?getEmp(eid):null;
   var h="";
   if(t==="insSettings"){
-    var r=S.ins;
+    var r=insRates(S.cm), rd=INS_BY_YEAR[r.year];
     h="<div class='overlay' id='overlay-bg'><div class='modal' id='modal-box' >";
-    h+="<div class='modal-title'>⚙ 4대보험 공제율 (2026년 기준)</div>";
+    h+="<div class='modal-title'>⚙ 4대보험 공제율 ("+r.year+"년 급여)</div>";
     h+="<div class='fr'><div class='fg'><label class='fl'>국민연금(%) · 근로자 부담</label><input type='number' id='ip' value='"+r.pension+"' step='0.001'></div>";
     h+="<div class='fg'><label class='fl'>건강보험(%) · 근로자 부담</label><input type='number' id='ih' value='"+r.health+"' step='0.001'></div></div>";
     h+="<div class='fr'><div class='fg'><label class='fl'>고용보험(%) · 근로자 부담</label><input type='number' id='ie' value='"+r.empIns+"' step='0.001'></div>";
     h+="<div class='fg'><label class='fl'>장기요양(%) · <span style='color:#2563eb;font-weight:700'>건강보험료 대비</span></label><input type='number' id='ic' value='"+r.care+"' step='0.001'></div></div>";
-    h+="<div style='font-size:11px;color:#888;margin-top:2px;line-height:1.8'>장기요양 = 건강보험료 × 장기요양요율(13.14%)<br>기본값: 국민연금 4.75% · 건강보험 3.595% · 고용보험 0.9% · 장기요양 13.14%</div>";
+    h+="<div style='font-size:11px;color:#888;margin-top:2px;line-height:1.8'>장기요양 = 건강보험료 × 장기요양요율("+r.care+"%)<br>기본값: 국민연금 "+rd.pension+"% · 건강보험 "+rd.health+"% · 고용보험 "+rd.empIns+"% · 장기요양 "+rd.care+"%<br>화면에서 고른 급여월의 연도에만 적용돼요.</div>";
     h+="<div class='modal-actions'><button class='btn' data-action='resetIns'>기본값</button><button class='btn' data-action='closeMod'>취소</button><button class='btn pri' data-action='saveIns'>저장</button></div>";
     h+="</div></div>"; return h;
   }
@@ -4044,13 +4070,13 @@ function renderMod(){
     // 공제
     h+="<div class='sl-sec'>▸ 4대보험 공제 (산정기준: "+comma(p.insuranceBase)+"원)</div>";
     var ins4e=e.ins4||{pension:true,health:true,empIns:true,care:true};
-    if(ins4e.pension) h+=frow("국민연금","산정기준 "+comma(p.insuranceBase)+"원 × "+S.ins.pension+"%","-"+comma(p.pension)+"원","ded");
+    if(ins4e.pension) h+=frow("국민연금","산정기준 "+comma(p.insuranceBase)+"원 × "+insRates(S.cm).pension+"%","-"+comma(p.pension)+"원","ded");
     else h+=frow("국민연금","미가입 ("+( e.nationality==="외국인"?"외국인":"해당없음")+")", "0원","");
-    if(ins4e.health) h+=frow("건강보험","산정기준 "+comma(p.insuranceBase)+"원 × "+S.ins.health+"%","-"+comma(p.health)+"원","ded");
+    if(ins4e.health) h+=frow("건강보험","산정기준 "+comma(p.insuranceBase)+"원 × "+insRates(S.cm).health+"%","-"+comma(p.health)+"원","ded");
     else h+=frow("건강보험","미가입","0원","");
-    if(ins4e.empIns) h+=frow("고용보험","산정기준 "+comma(p.insuranceBase)+"원 × "+S.ins.empIns+"%","-"+comma(p.empIns)+"원","ded");
+    if(ins4e.empIns) h+=frow("고용보험","산정기준 "+comma(p.insuranceBase)+"원 × "+insRates(S.cm).empIns+"%","-"+comma(p.empIns)+"원","ded");
     else h+=frow("고용보험","미가입","0원","");
-    if(ins4e.care&&ins4e.health) h+=frow("장기요양","건강보험료 "+comma(p.health)+"원 × "+S.ins.care+"%","-"+comma(p.care)+"원","ded");
+    if(ins4e.care&&ins4e.health) h+=frow("장기요양","건강보험료 "+comma(p.health)+"원 × "+insRates(S.cm).care+"%","-"+comma(p.care)+"원","ded");
     else h+=frow("장기요양","미가입","0원","");
     h+="<div class='sl-sec'>▸ 소득세 공제 (부양가족 "+(e.dependents||1)+"명 기준)</div>";
     h+=frow("근로소득세","과세급여 "+comma(Math.max(0,p.gross-(p.mealActual||0)))+"원 기준 간이세액표","-"+comma(p.incomeTax||0)+"원","ded");
@@ -4128,10 +4154,10 @@ function printSlip(eid){
   if(p.extras&&p.extras.length){ s+="<tr style='background:#f0fdf4'><td colspan='2' style='padding:4px 6px;font-weight:700;font-size:10px;color:#166534'>▸ 추가 지급</td></tr>"; for(var xi=0;xi<p.extras.length;xi++) s+="<tr><td style='padding:4px 6px'>"+p.extras[xi].label+"</td><td style='text-align:right;padding:4px 6px'>"+comma(p.extras[xi].amount)+"원</td></tr>"; }
   s+="<tr style='font-weight:700;border-top:2px solid #333;background:#f9f8f5'><td style='padding:5px 6px'>지급합계</td><td style='text-align:right;padding:5px 6px'>"+comma(p.gross)+"원</td></tr>";
   s+="<tr style='background:#fff9f9'><td colspan='2' style='padding:4px 6px;font-weight:700;font-size:10px;color:#dc2626'>▸ 공제 항목</td></tr>";
-  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>국민연금 ("+S.ins.pension+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.pension)+"원</td></tr>";
-  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>건강보험 ("+S.ins.health+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.health)+"원</td></tr>";
-  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>고용보험 ("+S.ins.empIns+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.empIns)+"원</td></tr>";
-  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>장기요양 (건강보험료×"+S.ins.care+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.care)+"원</td></tr>";
+  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>국민연금 ("+insRates(S.cm).pension+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.pension)+"원</td></tr>";
+  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>건강보험 ("+insRates(S.cm).health+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.health)+"원</td></tr>";
+  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>고용보험 ("+insRates(S.cm).empIns+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.empIns)+"원</td></tr>";
+  s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>장기요양 (건강보험료×"+insRates(S.cm).care+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.care)+"원</td></tr>";
   s+="<tr style='background:#fef3f2'><td colspan='2' style='padding:4px 6px;font-weight:700;font-size:10px;color:#dc2626'>▸ 소득세 공제 (부양가족 "+(e.dependents||1)+"명 기준)</td></tr>";
   s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>근로소득세 (간이세액표)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.incomeTax||0)+"원</td></tr>";
   s+="<tr style='color:#dc2626'><td style='padding:4px 6px'>지방소득세 (소득세×10%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.localTax||0)+"원</td></tr>";
@@ -4181,10 +4207,10 @@ function printSlip(eid){
   }
   s2+="<tr style='font-weight:700;border-top:2px solid #333;background:#f9f8f5'><td style='padding:5px 6px'>지급합계</td><td style='text-align:right;padding:5px 6px'>"+comma(p.gross)+"원</td></tr>";
   s2+="<tr style='background:#fff9f9'><td colspan='2' style='padding:4px 6px;font-weight:700;font-size:10px;color:#dc2626'>▸ 4대보험 공제 (산정기준: "+comma(p.insuranceBase)+"원)</td></tr>";
-  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>국민연금 ("+S.ins.pension+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.pension)+"원</td></tr>";
-  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>건강보험 ("+S.ins.health+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.health)+"원</td></tr>";
-  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>고용보험 ("+S.ins.empIns+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.empIns)+"원</td></tr>";
-  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>장기요양 (건강보험료×"+S.ins.care+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.care)+"원</td></tr>";
+  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>국민연금 ("+insRates(S.cm).pension+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.pension)+"원</td></tr>";
+  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>건강보험 ("+insRates(S.cm).health+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.health)+"원</td></tr>";
+  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>고용보험 ("+insRates(S.cm).empIns+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.empIns)+"원</td></tr>";
+  s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>장기요양 (건강보험료×"+insRates(S.cm).care+"%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.care)+"원</td></tr>";
   s2+="<tr style='background:#fef3f2'><td colspan='2' style='padding:4px 6px;font-weight:700;font-size:10px;color:#dc2626'>▸ 소득세 공제 (부양가족 "+(e.dependents||1)+"명 기준)</td></tr>";
   s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>근로소득세 (간이세액표)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.incomeTax||0)+"원</td></tr>";
   s2+="<tr style='color:#dc2626'><td style='padding:4px 6px'>지방소득세 (소득세×10%)</td><td style='text-align:right;padding:4px 6px'>-"+comma(p.localTax||0)+"원</td></tr>";
