@@ -466,8 +466,8 @@ const offOn = ds => state.off.filter(o=>o.date===ds);
 function takeOff(res){ state.off=res.days||[]; state.hr=!!res.hr; state.unmatched=res.unmatched||[]; state.hrError=res.hrError||''; }
 function hrNote(){
   if(!isAdmin()) return '';
-  const m=state.hrError || (state.unmatched.length?`인사앱과 이름이 달라서 안 보이는 직원: ${state.unmatched.join(', ')}. ⚙ 설정에서 이름을 인사앱과 똑같이 맞춰 주세요.`:'');
-  return m?`<div class="offbar" style="background:#fdecea;color:#a33a32;margin-top:12px">${esc(m)}</div>`:'';
+  if(state.hrError) return `<div class="offbar" style="background:#fdecea;color:#a33a32;margin-top:12px">${esc(state.hrError)}</div>`;
+  return state.unmatched.length?`<div class="hint">아직 PIN이 없는 직원: ${esc(state.unmatched.join(', '))} (⚙ 설정에서 만들 수 있어요)</div>`:'';
 }
 async function loadOff(){
   if(!loggedIn()){ state.off=[]; return; }
@@ -610,11 +610,12 @@ async function loadMyAtt(){
   if(att.dirty || att.busy) return;  // 입력 중이면 화면을 덮어쓰지 않음
   loadDraft(); if(state.tab==='att') renderAtt();
 }
-async function loadAllAtt(){
+async function loadAllAtt(again){
   const from=ymd(new Date(att.allY,att.allM,1)), to=ymd(new Date(att.allY,att.allM+1,0));
   const pin=state.editor&&state.editor.pin;
   const [r1,r2,r3]=await Promise.all([editorPost('allAttendance',{from,to}), editorPost('listUsers',{}), apiPost({action:'offDays',pin,from,to}).catch(()=>null)]);
   if(from!==ymd(new Date(att.allY,att.allM,1)) || !state.editor || state.editor.pin!==pin) return; // 그 사이 다른 달로 넘김
+  if(r2 && r2.renamed && !again) return loadAllAtt(true); // 인사앱에서 이름을 고쳐 방금 따라 바꿨으면 새 이름으로 다시
   if(r1 && r2){ att.allRecords=r1.records||[];
     att.hr=!!(r3&&r3.ok&&r3.hr); att.hrError=(r3&&r3.hrError)||'';
     if(att.hr){ const has=new Set(att.allRecords.map(r=>r.date+'|'+r.name)); // 인사앱 휴무: 기록이 없는 날만 채워서 보여 줌 (시트에는 저장 안 함)
@@ -1063,13 +1064,7 @@ async function openSettings(){
       <div style="font-weight:600;margin-bottom:4px">직원·권한 관리</div>
       <div class="hint" style="margin:0 0 10px">직원: 출퇴근 기록만 · 팀장: 달력 수정 + 출퇴근 · 관리자: 전체 관리</div>
       <div id="userList"><div class="empty">불러오는 중…</div></div>
-      <div style="font-size:13px;font-weight:600;margin:14px 0 6px">직원 추가</div>
-      <div class="row2">
-        <div class="field"><label>이름</label><input id="nName" type="text" placeholder="예) 홍길동"></div>
-        <div class="field"><label>PIN</label><input id="nPin" type="text" inputmode="numeric" placeholder="숫자 4~12자리"></div>
-      </div>
-      <div class="field"><label>권한</label>${roleSelect('staff','nRole')}</div>
-      <div class="actions" style="margin-top:4px"><button class="btn primary" id="nAdd">추가</button></div>`;
+      <div id="userAdd"></div>`;
   }
   html+=`<div class="actions"><button class="btn" data-close>닫기</button></div>`;
   openModal(html);
@@ -1081,20 +1076,42 @@ async function openSettings(){
     if(res){ state.editor.pin=a; store.set('cal_editor',state.editor); $('#sPin1').value=''; $('#sPin2').value=''; toast('PIN을 바꿨어요. 다음부터 새 PIN으로 로그인하세요'); }
   };
   if(isAdmin()){
-    $('#nAdd').onclick=async()=>{
-      const name=$('#nName').value.trim(), pin=$('#nPin').value.trim();
-      if(!name){ toast('이름을 입력해 주세요'); return; }
-      const res=await editorPost('saveUser',{user:{name, newPin:pin, role:$('#nRole').value}});
-      if(res){ toast(`${name}님을 추가했어요`); $('#nName').value=''; $('#nPin').value=''; loadUsers(); att.allLoaded=false; }
-    };
     loadUsers();
   }
+}
+// 직원 추가: 인사앱과 연결돼 있으면 PIN이 없는 직원만 목록에서 고름
+function renderUserAdd(res){
+  const box=$('#userAdd'); if(!box) return;
+  const head='<div style="font-size:13px;font-weight:600;margin:14px 0 6px">직원 추가</div>';
+  if(res.hrError){ box.innerHTML=head+`<div class="offbar" style="background:#fdecea;color:#a33a32">${esc(res.hrError)}<br>연결될 때까지 직원을 추가할 수 없어요.</div>`; return; }
+  const free=res.free||[];
+  if(res.hr && !free.length){ box.innerHTML=head+'<div class="hint">인사앱 직원이 모두 PIN을 받았어요. 새 직원은 인사앱에 먼저 등록해 주세요.</div>'; return; }
+  box.innerHTML=head+`<div class="row2">
+      <div class="field"><label>${res.hr?'인사앱 직원':'이름'}</label>${res.hr?`<select id="nEmp"><option value="">고르세요</option>${free.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</select>`:'<input id="nName" type="text" placeholder="예) 홍길동">'}</div>
+      <div class="field"><label>PIN</label><input id="nPin" type="text" inputmode="numeric" placeholder="숫자 4~12자리"></div>
+    </div>
+    <div class="field"><label>권한</label>${roleSelect('staff','nRole')}</div>
+    ${res.hr?'<div class="hint">목록에 없으면 인사앱에 먼저 등록해 주세요. 이름도 인사앱에서 고치면 여기에 따라 바뀌어요.</div>':''}
+    <div class="actions" style="margin-top:4px"><button class="btn primary" id="nAdd">추가</button></div>`;
+  $('#nAdd').onclick=async()=>{
+    const sel=$('#nEmp'), empId=sel?sel.value:'', name=sel?(empId?sel.selectedOptions[0].textContent:''):$('#nName').value.trim(), pin=$('#nPin').value.trim();
+    if(!name){ toast(sel?'직원을 골라 주세요':'이름을 입력해 주세요'); return; }
+    const r=await editorPost('saveUser',{user:{name, empId, newPin:pin, role:$('#nRole').value}});
+    if(r){ toast(`${name}님을 추가했어요`); loadUsers(); att.allLoaded=false; loadOff(); }
+  };
+}
+function linkHtml(u,res){
+  if(!res.hr || u.link==='ok' || !u.link) return '';
+  if(u.link==='gone') return '<span class="tag-miss">인사앱에 없음</span> <small style="color:var(--sub)">퇴사했다면 삭제해 주세요</small>';
+  if(!(res.free||[]).length) return '<small style="color:var(--sub)">인사앱과 연결 안 됨</small>';
+  return `<select data-link style="font-size:12px;max-width:100%"><option value="">누구인가요?</option>${res.free.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</select>`;
 }
 async function loadUsers(){
   const res=await editorPost('listUsers',{});
   const box=$('#userList'); if(!box||!res) return;
+  renderUserAdd(res);
   box.innerHTML=res.users.map(u=>`<div class="cat-row" data-name="${esc(u.name)}" data-cur="${esc(u.role)}">
-      <span style="flex:1;font-size:14px;min-width:0">${esc(u.name)} ${u.name===state.editor.name?'<small style="color:var(--sub)">(나)</small>':''}</span>
+      <span style="flex:1;font-size:14px;min-width:0">${esc(u.name)} ${u.name===state.editor.name?'<small style="color:var(--sub)">(나)</small>':''}${linkHtml(u,res)?`<br>${linkHtml(u,res)}`:''}</span>
       ${roleSelect(u.role)}
       <button class="btn small" data-u="pin">PIN 재설정</button>
       ${u.name===state.editor.name?'':'<button class="btn small danger" data-u="del">삭제</button>'}
@@ -1103,6 +1120,13 @@ async function loadUsers(){
     const row=sel.closest('.cat-row'), name=row.dataset.name;
     const res=await editorPost('saveUser',{user:{origName:name, name, newPin:'', role:sel.value}});
     if(res){ toast(`${name}님 권한: ${ROLE_LABEL[sel.value]}`); if(name===state.editor.name){ await verifyLogin(); closeModal(); return; } }
+    loadUsers();
+  });
+  box.querySelectorAll('select[data-link]').forEach(sel=>sel.onchange=async()=>{
+    const name=sel.closest('.cat-row').dataset.name, to=sel.selectedOptions[0].textContent; if(!sel.value) return;
+    if(!confirm(`달력앱의 ${name}님이 인사앱의 ${to}님 맞나요?\n이름과 지난 출퇴근 기록이 「${to}」로 바뀌어요.`)){ sel.value=''; return; }
+    const r=await editorPost('linkUser',{name, empId:sel.value});
+    if(r){ toast(`${to}님으로 연결했어요`); att.allLoaded=false; if(name===state.editor.name) await verifyLogin(); loadOff(); }
     loadUsers();
   });
   box.querySelectorAll('button[data-u]').forEach(b=>b.onclick=async()=>{
