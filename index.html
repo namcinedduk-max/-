@@ -157,6 +157,15 @@ function forceRefreshApp() {
     padding: 16px 16px;
   }
 
+  /* ===== 목록 화면: PC에서 좌우 여백을 없애고 화면 전체 폭 사용 (2027-01-02) =====
+     결제상태·문자·삭제 버튼까지 옆으로 밀지 않고 한눈에 보이게. 접수 화면·폰은 그대로 */
+  @media (min-width: 1000px) {
+    .main:has(#panel-list.active), .main:has(#panel-funeralList.active),
+    .main:has(#panel-weddingList.active), .main:has(#panel-otherList.active) { max-width: none; }
+    #panel-list .table-wrap thead th, #panel-list .table-wrap tbody td { padding-left: 9px; padding-right: 9px; }
+    #panel-list .table-wrap td.tteok-cell { white-space: normal; word-break: keep-all; min-width: 170px; }
+  }
+
 
   /* ===== 주문 접수: 넓은 화면(PC)에서 오른쪽 주문 요약 고정 (2026-12-20) =====
      입력 칸은 그대로 두고, 오른쪽에 '요약 상자'만 따로 붙임. 폰·좁은 화면에서는 안 보임 */
@@ -1818,7 +1827,8 @@ function forceRefreshApp() {
       </div>
     </div>
 
-    <!-- 검색/필터 -->\n    <div class="list-controls">
+    <!-- 검색/필터 -->
+    <div class="list-controls">
       <div class="filter-date-group">
         <select id="filterDateType" onchange="renderList()">
           <option value="delivery">📦 배송일</option>
@@ -13333,7 +13343,7 @@ function renderList() {
       <td>${phoneCell}</td>
       <td style="font-size:12px;max-width:140px;overflow:hidden;text-overflow:ellipsis;">${[o.deliveryAddr1, o.deliveryAddr2].filter(Boolean).join(' ') || '-'}</td>
       <td style="color:var(--accent-red);font-weight:700;font-size:12px;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;" onclick="event.stopPropagation();this.style.whiteSpace=this.style.whiteSpace==='normal'?'nowrap':'normal';this.style.maxWidth=this.style.maxWidth==='none'?'100px':'none';this.style.overflow=this.style.overflow==='visible'?'hidden':'visible';" title="${displayMemo}">${displayMemo ? `⚠️ ${displayMemo}` : '-'}</td>
-      <td><span style="font-weight:600;">${(o.tteokItems && o.tteokItems.length > 0) ? o.tteokItems.map(t => t.name + (t.qty ? ' <span style="color:var(--accent-red);font-weight:700;">'+t.qty+'</span>' : '')).join('<br>') : String(o.tteokType||'').split(', ').join('<br>')}</span></td>
+      <td class="tteok-cell"><span style="font-weight:600;">${(o.tteokItems && o.tteokItems.length > 0) ? o.tteokItems.map(t => t.name + (t.qty ? ' <span style="color:var(--accent-red);font-weight:700;">'+t.qty+'</span>' : '')).join('<br>') : String(o.tteokType||'').split(', ').join('<br>')}</span></td>
       <td>${normalizeDateStr(String(o.deliveryDate||''))}</td>
       <td style="font-size:12px;">${normalizeTimeStr(o.deliveryTime) || '-'}</td>
       <td style="font-weight:700;">${priceDisplay}</td>
